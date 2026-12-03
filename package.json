@@ -1,0 +1,9 @@
+{
+  "name": "aegisglobe-web-ui",
+  "version": "1.0.0",
+  "private": true,
+  "description": "AegisGlobe Global Disasters Command Center web UI and E2E test harness",
+  "devDependencies": {
+    "playwright-core": "^1.65.2"
+  }
+}
