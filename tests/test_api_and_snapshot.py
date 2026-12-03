@@ -348,8 +348,12 @@ def test_web_static_serving_and_background_loop(tmp_path: Path) -> None:
         assert sync_calls >= 1
 
 
-def test_module_level_app_smoke() -> None:
-    client = TestClient(app)
-    resp = client.get("/api/health")
-    assert resp.status_code == 200
-    assert resp.json()["status"] == "ok"
+def test_module_level_app_smoke(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setattr(app.state, "db_path", tmp_path / "smoke.sqlite")
+    monkeypatch.setattr(app.state, "store", None)
+    with TestClient(app) as client:
+        resp = client.get("/api/health")
+        assert resp.status_code == 200
+        body = resp.json()
+        assert body["status"] == "ok"
+        assert body["count"] > 0

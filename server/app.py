@@ -6,6 +6,7 @@ import asyncio
 import json
 import os
 import sys
+import threading
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from pathlib import Path
@@ -74,26 +75,35 @@ def _read_baseline_metadata(baseline_path: Path) -> tuple[str, list[dict[str, An
         return "", []
 
 
+_FALLBACK_STORE_LOCK = threading.Lock()
+
+
 def _ensure_store(target_app: FastAPI) -> HazardStore:
     store: HazardStore | None = getattr(target_app.state, "store", None)
     if store is not None:
         return store
 
-    db_path: Path = target_app.state.db_path
-    baseline_path: Path = target_app.state.baseline_path
-    store = HazardStore(str(db_path))
+    lock: threading.Lock = getattr(target_app.state, "store_lock", _FALLBACK_STORE_LOCK)
+    with lock:
+        store = getattr(target_app.state, "store", None)
+        if store is not None:
+            return store
 
-    baseline_sync, baseline_feeds = _read_baseline_metadata(baseline_path)
-    target_app.state.baseline_feeds = baseline_feeds
+        db_path: Path = target_app.state.db_path
+        baseline_path: Path = target_app.state.baseline_path
+        new_store = HazardStore(str(db_path))
 
-    if store.get_counts()["total"] == 0 and baseline_path.exists():
-        store.load_snapshot(baseline_path, mark_cached=True)
+        baseline_sync, baseline_feeds = _read_baseline_metadata(baseline_path)
+        target_app.state.baseline_feeds = baseline_feeds
 
-    feed_rows = store.get_feed_statuses()
-    latest_feed_sync = max((str(f.get("last_sync") or "") for f in feed_rows), default="")
-    target_app.state.last_sync = latest_feed_sync or baseline_sync or ""
-    target_app.state.store = store
-    return store
+        if new_store.get_counts()["total"] == 0 and baseline_path.exists():
+            new_store.load_snapshot(baseline_path, mark_cached=True)
+
+        feed_rows = new_store.get_feed_statuses()
+        latest_feed_sync = max((str(f.get("last_sync") or "") for f in feed_rows), default="")
+        target_app.state.last_sync = latest_feed_sync or baseline_sync or ""
+        target_app.state.store = new_store
+        return new_store
 
 
 async def _run_sync(target_app: FastAPI) -> tuple[list[HazardEvent], list[FeedStatus], str]:
@@ -164,10 +174,12 @@ def create_app(
             if bg_task is not None:
                 bg_task.cancel()
                 await asyncio.gather(bg_task, return_exceptions=True)
-            store: HazardStore | None = getattr(application.state, "store", None)
-            if store is not None:
-                store.close()
-                application.state.store = None
+            lock: threading.Lock = getattr(application.state, "store_lock", _FALLBACK_STORE_LOCK)
+            with lock:
+                store: HazardStore | None = getattr(application.state, "store", None)
+                if store is not None:
+                    store.close()
+                    application.state.store = None
 
     application = FastAPI(
         title="AegisGlobe Global Disasters Command Center",
@@ -179,6 +191,7 @@ def create_app(
     application.state.web_dir = resolved_web
     application.state.sync_fn = sync_fn
     application.state.sync_lock = asyncio.Lock()
+    application.state.store_lock = threading.Lock()
     application.state.store = None
     application.state.last_sync = ""
     application.state.baseline_feeds = []
