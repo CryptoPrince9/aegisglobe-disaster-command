@@ -311,23 +311,31 @@ def is_siren_eligible(source_type: str, severity: str) -> bool:
 _NEGATION_PATTERNS: tuple[re.Pattern[str], ...] = tuple(
     re.compile(pat, re.IGNORECASE)
     for pat in (
-        r"\b(treaty|summit|diplomatic|negotiations?|talks|accord|pact|parliament|senate|legislation|policy|bill|debate|forum|conference)\b",
+        r"\b(treaty|summit|diplomatic|negotiations?|accord|pact|legislation|policy\s+reform)\b",
+        r"\b(peace\s+talks|nuclear\s+talks|trade\s+talks|climate\s+talks|bilateral\s+talks|talks\s+(?:over|on|resume|continue|held))\b",
+        r"\b(parliament|senate)\b.*\b(debates?|votes?|passes?|legislation|bill|policy|discusses?)\b",
+        r"\b(debates?|votes?\s+on|legislation\s+in)\b.*\b(parliament|senate)\b",
+        r"\b(press\s+conference|annual\s+conference|international\s+conference|forum\s+on|policy\s+debate)\b",
         r"\bdiscusses?\b.*\b(treaty|agreement|policy|framework|standards|cooperation|summit)\b",
-        r"\b(drill|exercise|tabletop|wargame|rehearsal|simulation|mock\s+drill|training\s+exercise)\b",
-        r"\b(documentary|film|movie|cinema|netflix|trailer|novel|book\s+review|box\s+office|exhibition|museum)\b",
+        r"\b(tabletop|wargame|rehearsal|mock\s+drill|training\s+exercise|military\s+exercise|defense\s+drill|evacuation\s+drill|scheduled\s+(?:drill|exercise)|annual\s+(?:drill|exercise)|simulation)\b",
+        r"\b(documentary|movie|cinema|netflix|trailer|novel|book\s+review|box\s+office|museum\s+exhibition|art\s+exhibition|film\s+(?:review|festival|release|adaptation))\b",
         r"\b(anniversary|retrospective|memorial\s+service|years\s+ago|revisits)\b",
-        r"\b(opinion|editorial|op-ed|commentary|column|podcast)\b",
+        r"\b(opinion:|editorial|op-ed|commentary|opinion\s+column|weekly\s+column|newspaper\s+column|podcast)\b",
         r"\b(stock\s+price|quarterly\s+earnings|share\s+price|ipo|valuation)\b",
     )
 )
 
-# Each category maps to regex patterns requiring an active disaster/incident signal.
+# Each category maps to bidirectional regex patterns requiring an active disaster/incident signal.
 _POSITIVE_CATEGORY_PATTERNS: tuple[tuple[str, tuple[re.Pattern[str], ...]], ...] = (
     (
         "nuclear_radiological",
         (
             re.compile(
-                r"\b(nuclear|reactor|radiological|radiation|radioactive)\b.*\b(leak|meltdown|explosion|fire|spill|contamination|evacuation|emergency|scram|breach|release|incident)\b",
+                r"\b(nuclear|reactor|radiological|radiation|radioactive)\b.*\b(leak|meltdown|explosion|blast|fire|spill|contamination|evacuation|emergency|scram|breach|release|incident)\b",
+                re.IGNORECASE,
+            ),
+            re.compile(
+                r"\b(leak|meltdown|explosion|blast|fire|spill|contamination|evacuation|emergency|scram|breach|release)\b.*\b(nuclear|reactor|radiological|radiation|radioactive)\b",
                 re.IGNORECASE,
             ),
             re.compile(
@@ -340,7 +348,11 @@ _POSITIVE_CATEGORY_PATTERNS: tuple[tuple[str, tuple[re.Pattern[str], ...]], ...]
         "industrial_chemical",
         (
             re.compile(
-                r"\b(chemical|hazmat|toxic|ammonia|chlorine|refinery|petrochemical|factory|industrial\s+plant)\b.*\b(explosion|blast|leak|spill|fire|evacuation|rupture|release|toxic\s+cloud|plume)\b",
+                r"\b(chemical|hazmat|toxic\s+(?:gas|cloud|plume|spill|leak|release|fumes)|ammonia|chlorine|refinery|petrochemical|factory|industrial\s+plant)\b.*\b(explosion|blast|leak|spill|fire|evacuation|rupture|release|toxic\s+cloud|plume)\b",
+                re.IGNORECASE,
+            ),
+            re.compile(
+                r"\b(explosion|blast|leak|spill|fire|evacuation|rupture|release|smoke\s+column)\b.*\b(chemical|hazmat|toxic\s+(?:gas|cloud|plume|spill|leak|release|fumes)|ammonia|chlorine|refinery|petrochemical|factory|industrial\s+plant)\b",
                 re.IGNORECASE,
             ),
             re.compile(
@@ -357,7 +369,11 @@ _POSITIVE_CATEGORY_PATTERNS: tuple[tuple[str, tuple[re.Pattern[str], ...]], ...]
                 re.IGNORECASE,
             ),
             re.compile(
-                r"\b(oil\s+tanker|maritime|vessel|ferry)\b.*\b(spill|sank|sinking|capsized|collision|explosion|ablaze)\b",
+                r"\b(oil\s+tanker|crude\s+tanker|pipeline|maritime|vessel|ferry|cargo\s+ship)\b.*\b(spill|sank|sinking|capsized|collision|explosion|ablaze|rupture|grounded)\b",
+                re.IGNORECASE,
+            ),
+            re.compile(
+                r"\b(spill|sank|sinking|capsized|collision|explosion|ablaze|rupture)\b.*\b(oil\s+tanker|crude\s+tanker|oil\s+pipeline|cargo\s+ship|vessel|ferry)\b",
                 re.IGNORECASE,
             ),
         ),
@@ -366,7 +382,11 @@ _POSITIVE_CATEGORY_PATTERNS: tuple[tuple[str, tuple[re.Pattern[str], ...]], ...]
         "power_grid",
         (
             re.compile(
-                r"\b(power\s+grid|electrical\s+grid|substation|power\s+plant)\b.*\b(blackout|outage|failure|collapse|fire|explosion|offline|without\s+(?:power|electricity))\b",
+                r"\b(power\s+grid|electrical\s+grid|substation|power\s+plant|power\s+lines?)\b.*\b(blackout|outage|failure|collapse|fire|explosion|offline|without\s+(?:power|electricity))\b",
+                re.IGNORECASE,
+            ),
+            re.compile(
+                r"\b(blackout|outage|failure|collapse|fire|explosion)\b.*\b(power\s+grid|electrical\s+grid|substation|power\s+plant)\b",
                 re.IGNORECASE,
             ),
             re.compile(
@@ -380,6 +400,10 @@ _POSITIVE_CATEGORY_PATTERNS: tuple[tuple[str, tuple[re.Pattern[str], ...]], ...]
         (
             re.compile(
                 r"\b(ransomware|cyberattack|cyber\s+attack|ddos|telecom\s+outage|network\s+outage|submarine\s+cable\s+cut)\b.*\b(disrupts?|outage|offline|shutdown|emergency|hospital|airport|grid|banking|spreads?)\b",
+                re.IGNORECASE,
+            ),
+            re.compile(
+                r"\b(disrupts?|outage|offline|shutdown|emergency|paralyses?|paralyzes?)\b.*\b(ransomware|cyberattack|cyber\s+attack|ddos|telecom|submarine\s+cable)\b",
                 re.IGNORECASE,
             ),
             re.compile(
@@ -399,6 +423,10 @@ _POSITIVE_CATEGORY_PATTERNS: tuple[tuple[str, tuple[re.Pattern[str], ...]], ...]
                 r"\b(passenger\s+train|freight\s+train|airliner|aircraft|bridge|highway\s+overpass)\b.*\b(derail\w*|crash\w*|collaps\w*|injured|killed|wreckage|rescue)\b",
                 re.IGNORECASE,
             ),
+            re.compile(
+                r"\b(derail\w*|crash\w*|collaps\w*|wreckage)\b.*\b(passenger\s+train|freight\s+train|train|airliner|aircraft|bridge|highway\s+overpass)\b",
+                re.IGNORECASE,
+            ),
         ),
     ),
     (
@@ -412,17 +440,25 @@ _POSITIVE_CATEGORY_PATTERNS: tuple[tuple[str, tuple[re.Pattern[str], ...]], ...]
                 r"\b(air\s+raid\s+sirens|shelling|bombing|explosion|missile)\b.*\b(residential|district|casualties|killed|wounded|evacuation|shelter)\b",
                 re.IGNORECASE,
             ),
+            re.compile(
+                r"\b(casualties|killed|wounded|dozens\s+killed|hundreds\s+killed|evacuation|shelter)\b.*\b(shelling|bombing|airstrike|air\s+strike|missile\s+strike|drone\s+strike|rocket\s+attack|bombardment)\b",
+                re.IGNORECASE,
+            ),
         ),
     ),
     (
         "structural_fire",
         (
             re.compile(
-                r"\b(five-alarm|four-alarm|three-alarm|massive\s+fire|inferno|blaze|conflagration)\b.*\b(warehouse|building|tower|high-rise|factory|market|mall|evacuations?|smoke)\b",
+                r"\b(five-alarm|four-alarm|three-alarm|massive\s+fire|inferno|blaze|conflagration|smoke\s+column)\b.*\b(warehouse|building|tower|high-rise|factory|market|mall|evacuations?|smoke)\b",
                 re.IGNORECASE,
             ),
             re.compile(
-                r"\b(warehouse\s+fire|high-rise\s+fire|skyscraper\s+fire|building\s+fire)\b.*\b(evacuations?|trapped|firefighters|smoke|collapsed|injured)\b",
+                r"\b(warehouse\s+fire|high-rise\s+fire|skyscraper\s+fire|building\s+fire)\b.*\b(evacuations?|trapped|firefighters|smoke|collapsed|injured|smoke\s+column)\b",
+                re.IGNORECASE,
+            ),
+            re.compile(
+                r"\b(smoke\s+column|evacuations?|trapped|firefighters|collapsed)\b.*\b(warehouse\s+fire|high-rise\s+fire|skyscraper\s+fire|building\s+fire)\b",
                 re.IGNORECASE,
             ),
         ),

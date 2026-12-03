@@ -904,8 +904,10 @@ def _fold_ascii(text: str) -> str:
     return "".join(ch for ch in decomposed if not unicodedata.combining(ch))
 
 
-# Terms that overlap with common English words; require capitalized match, or skip ambiguous folded form.
-_CASE_SENSITIVE_TERMS = frozenset({"york", "tripoli", "aden", "lima", "victoria", "man", "gent"})
+# Terms that overlap with common English words; require capitalized words, or skip ambiguous folded form.
+_CASE_SENSITIVE_TERMS = frozenset(
+    {"york", "tripoli", "aden", "lima", "victoria", "man", "gent", "colon", "port said"}
+)
 _SKIP_FOLDED_TERMS = frozenset({"male"})
 
 
@@ -954,7 +956,7 @@ def resolve_location(text: str) -> dict | None:
         if not found:
             continue
         entry, require_capital = found
-        if require_capital and matched_raw[0].islower():
+        if require_capital and any(word[0].islower() for word in matched_raw.split()):
             continue
         return dict(entry)
     for exact_pattern, entry in _EXACT_ACCENTED_ENTRIES:

@@ -139,6 +139,31 @@ def test_non_natural_classifier_edge_cases():
     )
     assert res_fire is not None and res_fire[0] == "structural_fire"
 
+    # Narrowed negation & bidirectional positive pattern regressions
+    assert classify_non_natural_article(
+        "Thick smoke column rises from chemical warehouse fire",
+        "Emergency crews evacuate nearby blocks",
+    ) == ("industrial_chemical", "orange")
+    assert classify_non_natural_article(
+        "Explosion at nuclear plant in Japan",
+        "Emergency perimeter established",
+    ) == ("nuclear_radiological", "orange")
+    assert classify_non_natural_article(
+        "Blackout hits power grid in Berlin",
+        "Substation outage affects central districts",
+    ) == ("power_grid", "orange")
+    assert classify_non_natural_article(
+        "Dozens killed in Beirut bombing",
+        "Rescue crews search damaged residential blocks",
+    ) == ("armed_conflict", "red")
+    assert (
+        classify_non_natural_article(
+            "Explosion near Parliament museum forces building fire evacuation",
+            "Firefighters contain blaze near conference center",
+        )
+        is not None
+    )
+
 
 def test_gazetteer_size_schema_and_key_cities():
     assert len(GAZETTEER) >= 500
@@ -188,4 +213,11 @@ def test_gazetteer_size_schema_and_key_cities():
     assert resolve_location("Woman speaks from podium") is None
     assert resolve_location("Male workers evacuated from coastal rig") is None
     assert resolve_location("Flooding hits Malé harbor")["country"] == "Maldives"
+    assert resolve_location("the port said operations resumed") is None
+    assert resolve_location("Port said operations resumed") is None
+    port_said = resolve_location("Port Said refinery blast")
+    assert port_said is not None and port_said["country"] == "Egypt"
+    assert resolve_location("Doctors treat colon injury after blast") is None
+    colon = resolve_location("Tanker spill reported off Colon port")
+    assert colon is not None and colon["country"] == "Panama"
     assert haversine_km(0.0, 0.0, 0.0, 0.0) == 0.0
