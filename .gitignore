@@ -4,11 +4,17 @@
 __pycache__/
 *.pyc
 .pytest_cache/
+*.egg-info/
+dist/
+build/
 node_modules/
 data/hazards_cache.sqlite*
 *.jks
 *.keystore
 *ks.txt
+*.key
+*.pem
+*.secret
 .env
 .env.*
 android/.gradle/
