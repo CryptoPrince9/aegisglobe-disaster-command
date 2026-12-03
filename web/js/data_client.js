@@ -877,14 +877,15 @@
     };
   }
 
-  function evaluateWatchlist(hazards, watchlist, minSeverity) {
+  function evaluateWatchlist(hazards, watchlist, minSeverity, options) {
     var list = Array.isArray(hazards) ? hazards : state.hazards;
     var pins = Array.isArray(watchlist) ? watchlist : [];
     return pins.map(function (pin) {
-      var res = evaluateProximity(list, { lat: pin.lat, lon: pin.lon }, pin.radiusKm || 50, minSeverity || "orange");
+      var res = evaluateProximity(list, { lat: pin.lat, lon: pin.lon }, pin.radiusKm || 50, minSeverity || "orange", options);
       return Object.assign({}, pin, {
         status: res.status,
         matches: res.sirenMatches,
+        unacknowledgedMatches: res.unacknowledgedSirenMatches,
         nearbyCount: res.nearbyAll.length,
         nearestDistanceKm: res.nearestDistanceKm
       });

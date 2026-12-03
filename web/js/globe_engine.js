@@ -548,11 +548,12 @@
     if (this._eventsBoundFor === el) return;
     this._eventsBoundFor = el;
 
-    this._onResize = function () { self._resizeCanvases(); };
-    global.addEventListener("resize", this._onResize);
+    if (!this._onResize) {
+      this._onResize = function () { self._resizeCanvases(); };
+      global.addEventListener("resize", this._onResize);
+    }
 
-    if (typeof ResizeObserver === "function") {
-      if (this._resizeObserver) this._resizeObserver.disconnect();
+    if (typeof ResizeObserver === "function" && !this._resizeObserver) {
       this._resizeObserver = new ResizeObserver(function () { self._resizeCanvases(); });
       this._resizeObserver.observe(this.container);
     }

@@ -17,6 +17,7 @@
     syncedAt: "",
     selectedHazard: null,
     activeAlertHazard: null,
+    activeAlertIsTest: false,
     userPos: null,
     proximity: null,
     watchlist: [],
@@ -470,12 +471,31 @@
     }
   }
 
+  function checkWatchlistSiren(evaluatedPins) {
+    if (!appState.guard.armed || !appState.guard.sirenForWatchlist) return;
+    if (DC.isNativeAndroid()) return;
+    var overlay = $("emergency-alert-overlay");
+    if (overlay && !overlay.hidden) return;
+    for (var i = 0; i < evaluatedPins.length; i++) {
+      var pin = evaluatedPins[i];
+      if (pin.status === "ALERT" && Array.isArray(pin.unacknowledgedMatches) && pin.unacknowledgedMatches.length > 0) {
+        openEmergencyAlert(pin.unacknowledgedMatches[0], {
+          isWatchlist: true,
+          watchlistName: pin.name
+        });
+        return;
+      }
+    }
+  }
+
   function renderWatchlist() {
     var listEl = $("watchlist-cards");
     var badge = $("watchlist-count-badge");
     if (!listEl || !badge) return;
 
-    var evaluated = DC.evaluateWatchlist(appState.allHazards, appState.watchlist, appState.guard.minSeverity);
+    var evaluated = DC.evaluateWatchlist(appState.allHazards, appState.watchlist, appState.guard.minSeverity, {
+      acknowledgedIds: DC.getAcknowledgedIds()
+    });
     badge.textContent = String(evaluated.length);
     if (globe) globe.setWatchlistLocations(evaluated);
 
@@ -514,6 +534,8 @@
       item.appendChild(actions);
       listEl.appendChild(item);
     });
+
+    checkWatchlistSiren(evaluated);
   }
 
   function syncGuardControlsUI() {
@@ -639,11 +661,16 @@
     };
 
     appState.activeAlertHazard = target;
+    appState.activeAlertIsTest = Boolean(opts.isTest);
     var overlay = $("emergency-alert-overlay");
     $("alert-hazard-title").textContent = "[" + String(target.severity || "red").toUpperCase() + "] " + target.title;
-    var distStr = Number.isFinite(Number(target.distance_km)) ? (Number(target.distance_km).toFixed(1) + " km from GPS · ") : "";
-    $("alert-hazard-meta").textContent = distStr + (target.country || "Global") + " · " + (target.source_name || "Official Feed") +
-      (opts.isTest ? " · TEST DRILL" : (opts.isSimulated ? " · SIMULATED GPS" : ""));
+    var distStr = Number.isFinite(Number(target.distance_km)) ? (Number(target.distance_km).toFixed(1) + " km from " + (opts.isWatchlist ? "Watchlist" : "GPS") + " · ") : "";
+    var contextTag = opts.isTest
+      ? " · TEST DRILL"
+      : (opts.isWatchlist
+        ? (" · WATCHLIST: " + (opts.watchlistName || "Saved Pin"))
+        : (opts.isSimulated ? " · SIMULATED GPS" : ""));
+    $("alert-hazard-meta").textContent = distStr + (target.country || "Global") + " · " + (target.source_name || "Official Feed") + contextTag;
     $("alert-hazard-summary").textContent = target.summary || "Follow official civil defense instructions immediately.";
 
     var audioRes = DC.playSirenTone();
@@ -657,9 +684,12 @@
 
   function dismissEmergencyAlert() {
     DC.stopSirenTone();
-    if (appState.activeAlertHazard && appState.activeAlertHazard.id && appState.activeAlertHazard.id !== "test-siren-alert") {
+    var wasTest = Boolean(appState.activeAlertIsTest);
+    appState.activeAlertIsTest = false;
+    if (!wasTest && appState.activeAlertHazard && appState.activeAlertHazard.id && appState.activeAlertHazard.id !== "test-siren-alert") {
       DC.acknowledgeHazardId(appState.activeAlertHazard.id);
     }
+    appState.activeAlertHazard = null;
     $("emergency-alert-overlay").hidden = true;
     Share.setAdEmergencyHidden(false);
     if (appState.userPos) {
@@ -669,6 +699,7 @@
       appState.proximity = prox;
       updateProximityBanner(prox);
     }
+    renderWatchlist();
   }
 
   function openChecklistsModal(initialSubcat) {
@@ -810,6 +841,24 @@
       updateZoomReadout();
     });
 
+    function syncArmedGuardConfig(recheckLocation) {
+      if (appState.guard.armed) {
+        appState.guard = DC.armGuard(
+          appState.guard.radiusKm,
+          appState.guard.minSeverity,
+          appState.guard.dndOverride,
+          appState.guard.sirenForWatchlist
+        );
+      }
+      syncGuardControlsUI();
+      if (recheckLocation && appState.userPos) {
+        applyUserLocation(appState.userPos.lat, appState.userPos.lon, appState.guard.radiusKm, {
+          autoAlert: Boolean(appState.guard.armed)
+        });
+      }
+      renderWatchlist();
+    }
+
     // Citizen Guard Controls
     $("btn-toggle-guard").addEventListener("click", function () {
       if (appState.guard.armed) {
@@ -824,6 +873,7 @@
           appState.guard.sirenForWatchlist
         );
         syncGuardControlsUI();
+        renderWatchlist();
         showToast("GPS Guard armed (" + appState.guard.radiusKm + " km)");
         DC.getCurrentLocation().then(function (pos) {
           applyUserLocation(pos.lat, pos.lon, appState.guard.radiusKm, { label: "LIVE GPS", autoAlert: true });
@@ -848,30 +898,23 @@
       btn.addEventListener("click", function () {
         var r = Number(btn.getAttribute("data-radius") || 100);
         appState.guard = DC.saveGuardConfig({ radiusKm: r });
-        if (appState.guard.armed) {
-          DC.armGuard(r, appState.guard.minSeverity, appState.guard.dndOverride, appState.guard.sirenForWatchlist);
-        }
-        syncGuardControlsUI();
-        if (appState.userPos) {
-          applyUserLocation(appState.userPos.lat, appState.userPos.lon, r, { autoAlert: false });
-        }
+        syncArmedGuardConfig(true);
       });
     });
 
     $("citizen-min-severity").addEventListener("change", function (e) {
       appState.guard = DC.saveGuardConfig({ minSeverity: e.target.value });
-      if (appState.userPos) {
-        applyUserLocation(appState.userPos.lat, appState.userPos.lon, appState.guard.radiusKm, { autoAlert: false });
-      }
-      renderWatchlist();
+      syncArmedGuardConfig(true);
     });
 
     $("chk-siren-watchlist").addEventListener("change", function (e) {
       appState.guard = DC.saveGuardConfig({ sirenForWatchlist: e.target.checked });
+      syncArmedGuardConfig(false);
     });
 
     $("chk-dnd-override").addEventListener("change", function (e) {
       appState.guard = DC.saveGuardConfig({ dndOverride: e.target.checked });
+      syncArmedGuardConfig(false);
     });
 
     $("btn-test-siren").addEventListener("click", function () {

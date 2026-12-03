@@ -213,15 +213,28 @@ async function runDesktopSuite(browser, baseUrl) {
   await page.click("#btn-reset-filters");
   await page.waitForFunction((expected) => window.__aegisApp.getGlobe().getZoomState().hazardCount === expected, countsCheck.all);
 
-  // 2b. Event Inspector drawer open/close & share buttons
-  await page.locator("#consultant-incident-list .incident-card").first().click();
+  // 2b. Event Inspector drawer open/close & Regression: Test Siren drill does NOT mute real selected hazard
+  const firstCard = page.locator("#consultant-incident-list .incident-card").first();
+  const selectedHazardId = await firstCard.getAttribute("data-hazard-id");
+  await firstCard.click();
   await page.waitForSelector("#event-inspector:not([hidden])");
   const inspectorTitle = await page.textContent("#inspector-title");
   assert.ok(inspectorTitle && inspectorTitle.length > 3, "Event Inspector must show selected hazard title");
+
+  await page.click("#mode-citizen-btn");
+  await page.click("#btn-test-siren");
+  await page.waitForSelector("#emergency-alert-overlay:not([hidden])");
+  await page.click("#btn-dismiss-alert");
+  await page.waitForFunction(() => document.getElementById("emergency-alert-overlay").hidden === true);
+
+  const mutedByTest = await page.evaluate((id) => window.AegisDataClient.getAcknowledgedIds().has(id), selectedHazardId);
+  assert.equal(mutedByTest, false, "Dismissing Test Siren while a real hazard is selected must NOT acknowledge/mute that hazard");
+
+  await page.click("#mode-consultant-btn");
   await page.click("#inspector-close-btn");
   await page.waitForFunction(() => document.getElementById("event-inspector").hidden === true);
 
-  // 3. Antimeridian (+-180 deg) projection & 2D fallback parity
+  // 3. Antimeridian (+-180 deg) projection, 2D fallback parity, & zero window.resize listener leak
   const antimeridianCheck = await page.evaluate(() => {
     const g = window.__aegisApp.getGlobe();
     g.flyTo(51.5, 179.9, 3.5);
@@ -236,16 +249,32 @@ async function runDesktopSuite(browser, baseUrl) {
     const allFinite = checkCoords.every(
       (c) => Number.isFinite(c.x) && Number.isFinite(c.y) && Number.isFinite(c.z) && Number.isFinite(c.screenX) && Number.isFinite(c.screenY)
     );
+
+    let resizeCalls = 0;
+    const origResize = g._resizeCanvases.bind(g);
+    g._resizeCanvases = () => {
+      resizeCalls += 1;
+      return origResize();
+    };
+
     const prevMode = g.getZoomState().mode;
     g.setRendererMode("2d");
     const c2d = g.projectLatLon(51.1625, 179.7645);
     const c2dAnti = g.projectLatLon(-22.846, -176.43);
     const ok2d = Number.isFinite(c2d.screenX) && Number.isFinite(c2d.screenY) && Number.isFinite(c2dAnti.screenX) && Number.isFinite(c2dAnti.screenY);
+    g.setRendererMode("webgl");
+    g.setRendererMode("2d");
     if (prevMode === "webgl") g.setRendererMode("webgl");
-    return { allFinite, ok2d, modeRestored: g.getZoomState().mode };
+
+    resizeCalls = 0;
+    window.dispatchEvent(new Event("resize"));
+    g._resizeCanvases = origResize;
+
+    return { allFinite, ok2d, modeRestored: g.getZoomState().mode, resizeCalls };
   });
   assert.equal(antimeridianCheck.allFinite, true, "Antimeridian and edge coordinates must project to finite values");
   assert.equal(antimeridianCheck.ok2d, true, "2D Canvas fallback must project antimeridian coordinates cleanly");
+  assert.equal(antimeridianCheck.resizeCalls, 1, "Toggling 2d/webgl renderer modes must not leak window resize listeners");
 
   // 4. Consultant Situation Brief Export (Markdown + JSON)
   await page.click("#btn-export-brief");
@@ -311,6 +340,24 @@ async function runDesktopSuite(browser, baseUrl) {
   const feedRows = await page.locator("#feeds-table-body tr").count();
   assert.ok(feedRows >= 5, "Feed Health modal must display feed telemetry rows");
   await page.click("#feeds-modal .modal-close");
+
+  // 7. Regression: Watchlist siren fires on Web when armed + sirenForWatchlist is enabled
+  await page.click(".custom-pin-details summary");
+  await page.fill("#pin-name-input", "Tonga Watchlist Pin");
+  await page.fill("#pin-lat-input", "-22.846");
+  await page.fill("#pin-lon-input", "-176.43");
+  await page.click("#btn-add-custom-pin");
+  await page.check("#chk-siren-watchlist");
+  await page.click("#btn-toggle-guard"); // Arm guard
+
+  await page.waitForSelector("#emergency-alert-overlay:not([hidden])");
+  const watchlistAlertMeta = await page.textContent("#alert-hazard-meta");
+  assert.ok(watchlistAlertMeta.includes("WATCHLIST: Tonga Watchlist Pin"), `Expected watchlist alert context, got: ${watchlistAlertMeta}`);
+  const watchlistAudio = await page.evaluate(() => window.__aegisAudioState);
+  assert.equal(watchlistAudio.active, true, "Watchlist siren must activate audio");
+  await page.click("#btn-dismiss-alert");
+  await page.waitForFunction(() => document.getElementById("emergency-alert-overlay").hidden === true);
+  await page.click("#btn-toggle-guard"); // Disarm guard cleanly
 
   assert.deepEqual(mon.consoleErrors, [], `Desktop console errors: ${mon.consoleErrors.join(" | ")}`);
   assert.deepEqual(mon.pageErrors, [], `Desktop page errors: ${mon.pageErrors.join(" | ")}`);
@@ -446,6 +493,9 @@ async function runAndroidBridgeMockSuite(browser, baseUrl) {
 
   await page.click("#mobile-sheet-toggle");
   await page.click("#btn-toggle-guard");
+  await page.selectOption("#citizen-min-severity", "red");
+  await page.check("#chk-siren-watchlist");
+  await page.check("#chk-dnd-override");
   await page.click("#btn-test-siren");
   await page.click("#btn-citizen-whatsapp");
 
@@ -458,7 +508,10 @@ async function runAndroidBridgeMockSuite(browser, baseUrl) {
   assert.equal(bridgeState.adHidden, true, "Web ad slot must remain hidden when native Android bridge is active");
   assert.equal(bridgeState.notifBtnVisible, true, "Native notification settings button must show on Android");
   assert.ok(bridgeState.calls.includes("getOfflineOrLiveHazards"), "Bridge must read offline/live hazards");
-  assert.ok(bridgeState.calls.some((c) => c.startsWith("armGuard:")), "Bridge must invoke armGuard");
+  assert.ok(bridgeState.calls.includes("armGuard:100:orange:false:false"), "Bridge must invoke initial armGuard");
+  assert.ok(bridgeState.calls.includes("armGuard:100:red:false:false"), "Changing minSeverity while armed must sync AegisNative.armGuard");
+  assert.ok(bridgeState.calls.includes("armGuard:100:red:false:true"), "Toggling sirenForWatchlist while armed must sync AegisNative.armGuard");
+  assert.ok(bridgeState.calls.includes("armGuard:100:red:true:true"), "Toggling dndOverride while armed must sync AegisNative.armGuard");
   assert.ok(bridgeState.calls.includes("testFullScreenSiren"), "Bridge must invoke testFullScreenSiren");
   assert.ok(bridgeState.calls.some((c) => c.startsWith("shareToApp:whatsapp:")), "Bridge must route WhatsApp share natively");
 
