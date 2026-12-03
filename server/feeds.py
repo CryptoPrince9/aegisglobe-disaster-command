@@ -1702,15 +1702,26 @@ async def sync_all_feeds(
                 return_exceptions=True,
             )
             seen_ids: set[str] = set()
+            succeeded_feeds = 0
+            last_error: BaseException | None = None
             for res in country_results:
-                if isinstance(res, str):
-                    try:
-                        for ev in parse_meteoalarm_rss(res):
-                            if ev.id not in seen_ids:
-                                seen_ids.add(ev.id)
-                                events.append(ev)
-                    except Exception:
-                        continue
+                if isinstance(res, BaseException):
+                    last_error = res
+                    continue
+                try:
+                    parsed = parse_meteoalarm_rss(res)
+                except Exception as exc:
+                    last_error = exc
+                    continue
+                succeeded_feeds += 1
+                for ev in parsed:
+                    if ev.id not in seen_ids:
+                        seen_ids.add(ev.id)
+                        events.append(ev)
+            if succeeded_feeds == 0:
+                raise RuntimeError(
+                    f"All MeteoAlarm country Atom feeds failed (last error: {last_error})"
+                )
         return events
 
     async def fetch_reliefweb() -> list[HazardEvent]:

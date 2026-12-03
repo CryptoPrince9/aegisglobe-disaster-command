@@ -86,6 +86,29 @@ def _row_to_dict(row: sqlite3.Row) -> dict[str, Any]:
     return d
 
 
+def _published_epoch(published_at: Any) -> float:
+    text = str(published_at or "").strip()
+    if not text:
+        return 0.0
+    try:
+        iso_candidate = text[:-1] + "+00:00" if text.endswith("Z") else text
+        dt = datetime.fromisoformat(iso_candidate)
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return dt.timestamp()
+    except ValueError:
+        return 0.0
+
+
+def _event_sort_key(item: dict[str, Any], *, use_geo: bool = False) -> tuple[Any, ...]:
+    sev_rank = _SEVERITY_ORDER.get(item["severity"], 9)
+    neg_score = -int(item["severity_score"])
+    neg_epoch = -_published_epoch(item.get("published_at"))
+    if use_geo:
+        return (sev_rank, neg_score, float(item.get("distance_km", 0.0)), neg_epoch, item["id"])
+    return (sev_rank, neg_score, neg_epoch, item["id"])
+
+
 class HazardStore:
     """Thread-safe SQLite WAL persistence and query store for HazardEvents."""
 
@@ -340,22 +363,7 @@ class HazardStore:
                 item["distance_km"] = dist
             results.append(item)
 
-        results.sort(
-            key=lambda item: (
-                _SEVERITY_ORDER.get(item["severity"], 9),
-                -int(item["severity_score"]),
-                item.get("distance_km", 0.0),
-                item["published_at"],
-            ),
-        )
-        # Keep newest first within identical severity tier & score when no geo sort.
-        if not use_geo:
-            results.sort(
-                key=lambda item: (
-                    _SEVERITY_ORDER.get(item["severity"], 9),
-                    -int(item["severity_score"]),
-                )
-            )
+        results.sort(key=lambda item: _event_sort_key(item, use_geo=use_geo))
 
         if as_models:
             return [HazardEvent.from_dict(item) for item in results]
@@ -411,14 +419,7 @@ class HazardStore:
     ) -> dict[str, Any]:
         """Generate Consultant-grade Markdown, shareable WhatsApp/Telegram text, and JSON brief."""
         items = events if events is not None else self.query_events()
-        ordered = sorted(
-            items,
-            key=lambda e: (
-                _SEVERITY_ORDER.get(e["severity"], 9),
-                -int(e["severity_score"]),
-                e["published_at"],
-            ),
-        )
+        ordered = sorted(items, key=lambda e: _event_sort_key(e, use_geo=False))
         counts = self.get_counts(ordered)
         feeds = self.get_feed_statuses()
         generated_at = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")

@@ -721,3 +721,226 @@ async def test_sync_snapshot_writes_utf8_json_with_required_keys(tmp_path):
     ids = {h["id"]: h for h in loaded["hazards"]}
     assert "usgs-us-snap-1" in ids and ids["usgs-us-snap-1"]["provenance"] == "LIVE"
     assert "gdacs-cached-seed" in ids and ids["gdacs-cached-seed"]["provenance"] == "CACHED"
+
+
+@pytest.mark.anyio
+async def test_meteoalarm_total_country_fallback_failure_preserves_cached_events(tmp_path):
+    store = HazardStore(str(tmp_path / "meteo_fallback.sqlite"))
+    cached_meteo = HazardEvent(
+        id="meteo-cached-de-1",
+        domain="natural",
+        category="Tornado & Severe Storm",
+        subcategory="tornado_storm",
+        title="Orange Wind Warning - Germany",
+        summary="Cached MeteoAlarm warning",
+        lat=52.52,
+        lon=13.405,
+        severity="orange",
+        severity_score=68,
+        radius_km=60.0,
+        magnitude_or_metric="Wind",
+        population_exposed=0,
+        country="Germany",
+        region="Europe",
+        source_name="MeteoAlarm",
+        source_type="official_hazard",
+        source_url="https://meteoalarm.org/",
+        glide_id="",
+        published_at="2026-12-03T10:00:00Z",
+        updated_at="2026-12-03T10:00:00Z",
+        provenance="LIVE",
+        siren_eligible=True,
+        feed_id="meteoalarm",
+    )
+    store.upsert_events([cached_meteo])
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        url = str(request.url)
+        if "meteoalarm-legacy-rss-europe" in url:
+            return httpx.Response(
+                200,
+                text=(
+                    '<?xml version="1.0" encoding="UTF-8"?>'
+                    "<rss version=\"2.0\"><channel><title>MeteoAlarm Europe</title>"
+                    "<description>This RSS feed has been deprecated. Please use Atom.</description>"
+                    "</channel></rss>"
+                ),
+            )
+        if "meteoalarm-legacy-atom-germany" in url:
+            raise httpx.ReadTimeout("Germany Atom timeout", request=request)
+        if "meteoalarm-legacy-atom-france" in url:
+            return httpx.Response(200, text="<feed><broken-xml>")
+        if "meteoalarm-legacy-atom-" in url:
+            return httpx.Response(500, text="Upstream error")
+        return httpx.Response(503, text="Simulated Unavailable")
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        events, statuses = await sync_all_feeds(client)
+
+    store.upsert_events(events, statuses)
+    persisted = {ev["id"]: ev for ev in store.query_events()}
+    status_map = {st["feed_id"]: st for st in store.get_feed_statuses()}
+
+    assert "meteo-cached-de-1" in persisted
+    assert persisted["meteo-cached-de-1"]["provenance"] == "CACHED"
+    assert status_map["meteoalarm"]["status"] == "ERROR"
+    assert status_map["meteoalarm"]["cached_count"] == 1
+    assert "failed" in status_map["meteoalarm"]["error"].lower()
+
+
+@pytest.mark.anyio
+async def test_meteoalarm_empty_valid_country_atom_feed_marks_ok():
+    def handler(request: httpx.Request) -> httpx.Response:
+        url = str(request.url)
+        if "meteoalarm-legacy-rss-europe" in url:
+            return httpx.Response(
+                200,
+                text=(
+                    '<?xml version="1.0" encoding="UTF-8"?>'
+                    "<rss version=\"2.0\"><channel><title>MeteoAlarm Europe</title>"
+                    "<description>This RSS feed has been deprecated. Please use Atom.</description>"
+                    "</channel></rss>"
+                ),
+            )
+        if "meteoalarm-legacy-atom-germany" in url:
+            return httpx.Response(
+                200,
+                text='<?xml version="1.0" encoding="UTF-8"?><feed xmlns="http://www.w3.org/2005/Atom"></feed>',
+            )
+        return httpx.Response(500, text="Unavailable")
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        _, statuses = await sync_all_feeds(client)
+
+    status_map = {st.feed_id: st for st in statuses}
+    assert status_map["meteoalarm"].status == "OK"
+    assert status_map["meteoalarm"].event_count == 0
+
+
+@pytest.mark.anyio
+async def test_sync_all_feeds_handles_timeout_and_malformed_json():
+    def handler(request: httpx.Request) -> httpx.Response:
+        url = str(request.url)
+        if "earthquake.usgs.gov" in url:
+            raise httpx.ConnectTimeout("USGS connect timed out", request=request)
+        if "gdacs.org" in url:
+            return httpx.Response(200, text="{not valid json", headers={"Content-Type": "application/json"})
+        if "eonet.gsfc.nasa.gov" in url:
+            return httpx.Response(
+                200,
+                json={
+                    "events": [
+                        {
+                            "id": "EON_VALID",
+                            "title": "Valid Volcano Eruption",
+                            "categories": [{"id": "volcanoes"}],
+                            "geometry": [{"date": "2026-12-03T15:00:00Z", "coordinates": [15.0, 37.7]}],
+                        }
+                    ]
+                },
+            )
+        return httpx.Response(503, text="Unavailable")
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        events, statuses = await sync_all_feeds(client)
+
+    status_map = {st.feed_id: st for st in statuses}
+    assert status_map["usgs"].status == "ERROR"
+    assert "Timeout" in status_map["usgs"].error
+    assert status_map["gdacs"].status == "ERROR"
+    assert "JSONDecodeError" in status_map["gdacs"].error
+    assert status_map["nasa_eonet"].status == "OK"
+    assert any(ev.id == "eonet-EON_VALID" for ev in events)
+
+
+def test_store_sorts_newest_published_at_first_within_severity_tier(tmp_path):
+    store = HazardStore(str(tmp_path / "sort_order.sqlite"))
+    events = [
+        HazardEvent(
+            id="ev_old",
+            domain="natural",
+            category="Volcanic Activity",
+            subcategory="volcano",
+            title="Legacy 2002 EONET Volcano",
+            summary="Older active volcano entry",
+            lat=10.0,
+            lon=20.0,
+            severity="orange",
+            severity_score=68,
+            radius_km=50.0,
+            magnitude_or_metric="Active",
+            population_exposed=0,
+            country="Italy",
+            region="Europe",
+            source_name="NASA EONET",
+            source_type="official_hazard",
+            source_url="https://eonet.gsfc.nasa.gov/1",
+            glide_id="",
+            published_at="2002-05-10T10:00:00Z",
+            updated_at="2002-05-10T10:00:00Z",
+            provenance="LIVE",
+            siren_eligible=True,
+            feed_id="nasa_eonet",
+        ),
+        HazardEvent(
+            id="ev_new",
+            domain="natural",
+            category="Earthquake",
+            subcategory="earthquake",
+            title="Fresh 2026 Earthquake",
+            summary="Newest event",
+            lat=35.0,
+            lon=140.0,
+            severity="orange",
+            severity_score=68,
+            radius_km=80.0,
+            magnitude_or_metric="M 6.0",
+            population_exposed=0,
+            country="Japan",
+            region="Asia",
+            source_name="USGS",
+            source_type="official_hazard",
+            source_url="https://usgs.gov/new",
+            glide_id="",
+            published_at="2026-12-03T16:30:00Z",
+            updated_at="2026-12-03T16:30:00Z",
+            provenance="LIVE",
+            siren_eligible=True,
+            feed_id="usgs",
+        ),
+        HazardEvent(
+            id="ev_mid",
+            domain="natural",
+            category="Flood",
+            subcategory="flood",
+            title="Mid Nov 2026 Flood",
+            summary="Middle event",
+            lat=33.3,
+            lon=44.3,
+            severity="orange",
+            severity_score=68,
+            radius_km=60.0,
+            magnitude_or_metric="Flood",
+            population_exposed=0,
+            country="Iraq",
+            region="Middle East",
+            source_name="GDACS",
+            source_type="official_hazard",
+            source_url="https://gdacs.org/mid",
+            glide_id="",
+            published_at="2026-11-15T10:00:00Z",
+            updated_at="2026-11-15T10:00:00Z",
+            provenance="LIVE",
+            siren_eligible=True,
+            feed_id="gdacs",
+        ),
+    ]
+    store.upsert_events(events)
+
+    queried_ids = [ev["id"] for ev in store.query_events()]
+    assert queried_ids == ["ev_new", "ev_mid", "ev_old"]
+
+    brief = store.build_situation_brief()
+    brief_ids = [ev["id"] for ev in brief["json"]["top_hazards"]]
+    assert brief_ids == ["ev_new", "ev_mid", "ev_old"]
+    assert brief["markdown"].index("Fresh 2026 Earthquake") < brief["markdown"].index("Legacy 2002 EONET Volcano")
