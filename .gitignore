@@ -1,0 +1,17 @@
+﻿.worktrees/
+.superpowers/
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+node_modules/
+data/hazards_cache.sqlite*
+*.jks
+*.keystore
+*ks.txt
+.env
+.env.*
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
