@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.AegisGlobe" parent="Theme.AppCompat.NoActionBar">
+        <item name="android:windowBackground">@android:color/black</item>
+        <item name="colorPrimary">#38BDF8</item>
+        <item name="colorPrimaryDark">#060B16</item>
+        <item name="colorAccent">#F97316</item>
+        <item name="android:statusBarColor">#060B16</item>
+        <item name="android:navigationBarColor">#060B16</item>
+    </style>
+
+    <style name="Theme.AegisGlobe.Alert" parent="Theme.AppCompat.NoActionBar">
+        <item name="android:windowBackground">@android:color/black</item>
+        <item name="colorPrimary">#EF4444</item>
+        <item name="colorPrimaryDark">#450A0A</item>
+        <item name="colorAccent">#F97316</item>
+        <item name="android:statusBarColor">#450A0A</item>
+        <item name="android:navigationBarColor">#1A0505</item>
+    </style>
+</resources>

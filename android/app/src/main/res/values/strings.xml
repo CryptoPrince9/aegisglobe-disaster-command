@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">AegisGlobe Command</string>
+    <string name="channel_guard_name">Citizen Guard Monitor</string>
+    <string name="channel_guard_desc">Persistent foreground GPS and hazard feed guard notification.</string>
+    <string name="channel_alerts_name">Emergency Hazard Sirens</string>
+    <string name="channel_alerts_desc">Critical proximity sirens and watchlist emergency alerts.</string>
+    <string name="alert_banner_title">AEGISGLOBE EMERGENCY SIREN</string>
+    <string name="alert_btn_dismiss">SILENCE &amp; DISMISS</string>
+    <string name="alert_btn_whatsapp">WHATSAPP SOS</string>
+    <string name="alert_btn_telegram">TELEGRAM SOS</string>
+    <string name="alert_btn_checklist">OPEN SURVIVAL CHECKLIST</string>
+    <string name="boot_rearm_title">AegisGlobe Citizen Guard Ready</string>
+    <string name="boot_rearm_text">Device restarted. Tap to re-arm background proximity siren protection.</string>
+    <string name="boot_rearm_action">Re-Arm Guard</string>
+</resources>
