@@ -115,6 +115,11 @@ _COUNTRY_ALIASES: dict[str, str] = {
     "occupied palestinian territory": "palestine",
     "west bank": "palestine",
     "gaza": "palestine",
+    "congo, democratic republic of the": "democratic republic of the congo",
+    "korea, north": "north korea",
+    "korea, south": "south korea",
+    "central african republic": "central african republic",
+    "iran": "iran",
 }
 
 _COUNTRY_PATTERN = re.compile(
@@ -1640,7 +1645,8 @@ def parse_who_don_json(data: dict[str, Any]) -> list[HazardEvent]:
         title = str(item.get("Title") or "").strip()
         if not title:
             continue
-        url_name = str(item.get("UrlName") or item.get("Id") or title).strip()
+        raw_url_name = str(item.get("UrlName") or "").strip()
+        url_name = raw_url_name or str(item.get("Id") or title).strip()
         summary = _strip_html(str(item.get("Overview") or item.get("Summary") or title)) or title
         pub_at = str(item.get("PublicationDate") or item.get("LastModified") or "")
         upd_at = str(item.get("LastModified") or pub_at)
@@ -1669,8 +1675,8 @@ def parse_who_don_json(data: dict[str, Any]) -> list[HazardEvent]:
         seen_ids.add(eid)
 
         source_url = (
-            f"https://www.who.int/emergencies/disease-outbreak-news/item/{url_name}"
-            if url_name and not url_name.startswith("http")
+            f"https://www.who.int/emergencies/disease-outbreak-news/item/{raw_url_name}"
+            if raw_url_name and not raw_url_name.startswith("http")
             else "https://www.who.int/emergencies/disease-outbreak-news"
         )
 
@@ -1885,7 +1891,7 @@ async def sync_all_feeds(
     *,
     store: HazardStore | None = None,
 ) -> tuple[list[HazardEvent], list[FeedStatus]]:
-    """Concurrently poll all 15 verified commercial-safe feeds with resilient isolation."""
+    """Concurrently poll all 23 verified commercial-safe feeds with resilient isolation."""
     owns_client = client is None
     if client is None:
         client = httpx.AsyncClient(headers=DEFAULT_HEADERS, timeout=20.0, follow_redirects=True)

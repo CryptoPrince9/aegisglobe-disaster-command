@@ -449,9 +449,25 @@ _NEGATION_PATTERNS: tuple[re.Pattern[str], ...] = tuple(
         r"\b(documentary|movie|cinema|netflix|trailer|novel|book\s+review|box\s+office|museum\s+exhibition|art\s+exhibition|film\s+(?:review|festival|release|adaptation))\b",
         r"\b(anniversary|retrospective|memorial\s+service|years\s+ago|revisits)\b",
         r"\b(opinion:|editorial|op-ed|commentary|opinion\s+column|weekly\s+column|newspaper\s+column|podcast)\b",
-        r"\b(stock\s+price|quarterly\s+earnings|share\s+price|ipo|valuation)\b",
     )
 )
+
+_ROUTINE_MARKET_NEGATION = re.compile(
+    r"\b(stock\s+price|quarterly\s+earnings|share\s+price|ipo|valuation)\b",
+    re.IGNORECASE,
+)
+_HIGH_CONFIDENCE_FINANCIAL_CRISIS = re.compile(
+    r"\b(bank\s+collapse|bank\s+run|sovereign\s+(?:debt\s+)?default|financial\s+crisis|banking\s+crisis|currency\s+collapse)\b",
+    re.IGNORECASE,
+)
+
+
+def _is_negated(combined: str) -> bool:
+    if any(neg_pattern.search(combined) for neg_pattern in _NEGATION_PATTERNS):
+        return True
+    if _ROUTINE_MARKET_NEGATION.search(combined) and not _HIGH_CONFIDENCE_FINANCIAL_CRISIS.search(combined):
+        return True
+    return False
 
 # Natural / biological crisis patterns extracted from UN / health / world news feeds.
 _NATURAL_CRISIS_PATTERNS: tuple[tuple[str, tuple[re.Pattern[str], ...]], ...] = (
@@ -750,9 +766,8 @@ def classify_non_natural_article(title: str, summary: str) -> tuple[str, str] | 
     if not combined:
         return None
 
-    for neg_pattern in _NEGATION_PATTERNS:
-        if neg_pattern.search(combined):
-            return None
+    if _is_negated(combined):
+        return None
 
     for subcategory, patterns in _POSITIVE_CATEGORY_PATTERNS:
         if any(pat.search(combined) for pat in patterns):
@@ -767,9 +782,8 @@ def classify_crisis_article(title: str, summary: str) -> tuple[str, str, str] | 
     if not combined:
         return None
 
-    for neg_pattern in _NEGATION_PATTERNS:
-        if neg_pattern.search(combined):
-            return None
+    if _is_negated(combined):
+        return None
 
     for subcategory, patterns in _POSITIVE_CATEGORY_PATTERNS:
         if any(pat.search(combined) for pat in patterns):

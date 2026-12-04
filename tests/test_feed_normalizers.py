@@ -1013,3 +1013,83 @@ def test_who_cdc_state_dept_and_financial_parsers():
     assert state[0].severity == "red"
     assert state[0].siren_eligible is False
 
+    # Test v1.1.0 news RSS classification across financial, supply-chain, displacement, and UN health
+    news_xml = """<?xml version="1.0" encoding="UTF-8"?>
+    <rss version="2.0"><channel>
+      <item>
+        <title>Bank run and sovereign default spark financial crisis in Beirut</title>
+        <link>https://www.bbc.com/news/business-1</link>
+        <description>Currency collapse forces emergency capital controls across Lebanon.</description>
+        <pubDate>Thu, 03 Dec 2026 08:00:00 GMT</pubDate>
+      </item>
+      <item>
+        <title>Red Sea shipping attacks disrupt Suez Canal maritime supply chain near Cairo</title>
+        <link>https://www.cnbc.com/world/supply-1</link>
+        <description>Major container vessels rerouted away from Suez Canal chokepoint.</description>
+        <pubDate>Thu, 03 Dec 2026 09:00:00 GMT</pubDate>
+      </item>
+      <item>
+        <title>Refugee crisis triggers mass displacement across Sudan border</title>
+        <link>https://news.un.org/en/story/displacement-1</link>
+        <description>Humanitarian emergency escalates as millions displaced flee fighting.</description>
+        <pubDate>Thu, 03 Dec 2026 10:00:00 GMT</pubDate>
+      </item>
+      <item>
+        <title>UN health agency warns of cholera outbreak spreading in Nairobi</title>
+        <link>https://news.un.org/en/story/health-1</link>
+        <description>Health emergency response teams deploy across Kenya districts.</description>
+        <pubDate>Thu, 03 Dec 2026 11:00:00 GMT</pubDate>
+      </item>
+    </channel></rss>"""
+    news_events = parse_news_rss(news_xml, source_name="UN & Financial News", feed_id="cnbc_economy")
+    assert len(news_events) == 4
+    by_subcat = {ev.subcategory: ev for ev in news_events}
+    assert set(by_subcat.keys()) == {
+        "financial_crisis",
+        "supply_chain_energy",
+        "humanitarian_displacement",
+        "epidemic_pandemic",
+    }
+
+    assert by_subcat["financial_crisis"].domain == "non_natural"
+    assert by_subcat["financial_crisis"].severity == "red"
+    assert by_subcat["financial_crisis"].siren_eligible is False
+
+    assert by_subcat["supply_chain_energy"].domain == "non_natural"
+    assert by_subcat["supply_chain_energy"].severity == "orange"
+    assert by_subcat["supply_chain_energy"].siren_eligible is False
+
+    assert by_subcat["humanitarian_displacement"].domain == "non_natural"
+    assert by_subcat["humanitarian_displacement"].severity == "red"
+    assert by_subcat["humanitarian_displacement"].siren_eligible is False
+
+    assert by_subcat["epidemic_pandemic"].domain == "natural"
+    assert by_subcat["epidemic_pandemic"].severity == "orange"
+    assert by_subcat["epidemic_pandemic"].siren_eligible is False
+
+
+@pytest.mark.anyio
+async def test_sync_all_feeds_registers_all_23_feeds():
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(503, text="Mock offline")
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        _, statuses = await sync_all_feeds(client)
+
+    feed_ids = [st.feed_id for st in statuses]
+    assert len(feed_ids) == 23
+    assert len(set(feed_ids)) == 23
+    assert {
+        "who_don",
+        "cdc_travel_health",
+        "state_dept_advisories",
+        "un_peace_security",
+        "un_health",
+        "bbc_world",
+        "bbc_business",
+        "al_jazeera",
+        "sky_news",
+        "sky_business",
+        "cnbc_economy",
+    } <= set(feed_ids)
+

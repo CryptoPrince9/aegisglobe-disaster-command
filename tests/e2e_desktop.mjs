@@ -170,7 +170,7 @@ async function runDesktopSuite(browser, baseUrl) {
   assert.equal(bootState.adHidden, true, "Desktop footnote ad slot must stay hidden");
   assert.equal(bootState.overflowX, false, "Desktop viewport must have zero horizontal overflow");
 
-  // 2. Consultant Command: domain counts, 19 subcategories, 0-result filter
+  // 2. Consultant Command: domain counts, 28 subcategories, 0-result filter
   await page.click("#mode-consultant-btn");
   await page.waitForSelector("#consultant-panel:not([hidden])");
 
@@ -184,10 +184,14 @@ async function runDesktopSuite(browser, baseUrl) {
       all: parseNum("count-domain-all"),
       nat: parseNum("count-domain-natural"),
       nonNat: parseNum("count-domain-non-natural"),
-      subcatChips: document.querySelectorAll(".subcat-chip").length
+      subcatChips: document.querySelectorAll(".subcat-chip").length,
+      natCountText: document.getElementById("nat-cat-selected-count").textContent.trim(),
+      nonNatCountText: document.getElementById("nonnat-cat-selected-count").textContent.trim()
     };
   });
   assert.equal(countsCheck.subcatChips, 28, "All 28 subcategory toggles must render");
+  assert.equal(countsCheck.natCountText, "14/14", "#nat-cat-selected-count must equal 14/14");
+  assert.equal(countsCheck.nonNatCountText, "14/14", "#nonnat-cat-selected-count must equal 14/14");
   assert.equal(countsCheck.nat + countsCheck.nonNat, countsCheck.all, "Natural + Non-Natural must equal All");
   assert.ok(countsCheck.nat > 0 && countsCheck.nonNat > 0, "Both Natural and Non-Natural counts must be > 0");
 

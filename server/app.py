@@ -183,7 +183,7 @@ def create_app(
 
     application = FastAPI(
         title="AegisGlobe Global Disasters Command Center",
-        version="1.0.0",
+        version="1.1.0",
         lifespan=lifespan,
     )
     application.state.db_path = resolved_db

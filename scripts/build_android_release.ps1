@@ -59,9 +59,7 @@ if ($null -ne $PreservedMonetization -and $PreservedMonetization.Trim().Length -
 } elseif (-not (Test-Path $MonetizationConfigPath)) {
     $DefaultConfig = @'
 {
-  "admob_enabled": false,
-  "admob_banner_unit_id": "",
-  "aads_unit_id": "",
+  "aads_unit_id": "2463487",
   "web_footnote_enabled": false,
   "remote_config_url": "https://cryptoprince9.github.io/aegisglobe-disaster-command/monetization-config.json"
 }
@@ -138,7 +136,7 @@ if (-not (Test-Path $UnsignedApk)) {
 
 Write-Host "[4/5] Aligning (zipalign -p -f 4) and signing APK (v1 + v2 + v3)..."
 New-Item -ItemType Directory -Path $StoreReleaseDir -Force | Out-Null
-$AlignedApkPath = Join-Path $StoreReleaseDir "AegisGlobe-v1.0.0-aligned-temp.apk"
+$AlignedApkPath = Join-Path $StoreReleaseDir "AegisGlobe-v1.1.0-aligned-temp.apk"
 if (Test-Path $AlignedApkPath) { Remove-Item -Path $AlignedApkPath -Force }
 if (Test-Path $FinalApkPath) { Remove-Item -Path $FinalApkPath -Force }
 

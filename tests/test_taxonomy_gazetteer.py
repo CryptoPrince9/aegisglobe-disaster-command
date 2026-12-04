@@ -121,6 +121,14 @@ def test_expanded_crisis_classifiers():
         "Tech firm stock price falls 3% after quarterly earnings call",
         "Share price valuation adjusted by analysts",
     ) is None
+    assert classify_crisis_article(
+        "Tech firm stock price falls 3% after quarterly earnings",
+        "",
+    ) is None
+    assert classify_crisis_article(
+        "Regional bank collapse triggers bank run as stock price plunges",
+        "Depositors queue outside branches in Zurich",
+    ) == ("non_natural", "financial_crisis", "red")
 
 
 def test_non_natural_classifier_edge_cases():

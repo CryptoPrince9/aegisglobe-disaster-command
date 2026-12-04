@@ -215,8 +215,10 @@
         else nonNatSel++;
       }
     });
-    if ($("nat-cat-selected-count")) $("nat-cat-selected-count").textContent = natSel + "/11";
-    if ($("nonnat-cat-selected-count")) $("nonnat-cat-selected-count").textContent = nonNatSel + "/8";
+    var natTotal = Object.keys(DC.NATURAL_CATEGORIES || {}).length;
+    var nonNatTotal = Object.keys(DC.NON_NATURAL_CATEGORIES || {}).length;
+    if ($("nat-cat-selected-count")) $("nat-cat-selected-count").textContent = natSel + "/" + natTotal;
+    if ($("nonnat-cat-selected-count")) $("nonnat-cat-selected-count").textContent = nonNatSel + "/" + nonNatTotal;
   }
 
   function refreshSimulatorPresets() {
@@ -456,11 +458,17 @@
     $("inspector-published").textContent = formatUtcShort(hazard.published_at);
 
     var srcLink = $("inspector-source-link");
-    if (hazard.source_url) {
-      srcLink.href = hazard.source_url;
-      srcLink.hidden = false;
-    } else {
-      srcLink.hidden = true;
+    if (srcLink) {
+      var rawSourceUrl = typeof hazard.source_url === "string" ? hazard.source_url.trim() : "";
+      if (/^https?:\/\//i.test(rawSourceUrl)) {
+        srcLink.href = rawSourceUrl;
+        srcLink.hidden = false;
+        srcLink.removeAttribute("aria-disabled");
+      } else {
+        srcLink.href = "#";
+        srcLink.hidden = true;
+        srcLink.setAttribute("aria-disabled", "true");
+      }
     }
 
     if (globe) {

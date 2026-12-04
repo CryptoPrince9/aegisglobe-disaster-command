@@ -403,6 +403,10 @@ public final class AdFooterController {
     }
 
     private static void openExternalUri(Context context, Uri uri) {
+        String scheme = uri != null ? uri.getScheme() : null;
+        if (!"http".equalsIgnoreCase(scheme) && !"https".equalsIgnoreCase(scheme)) {
+            return;
+        }
         Intent intent = new Intent(Intent.ACTION_VIEW, uri);
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         try {
