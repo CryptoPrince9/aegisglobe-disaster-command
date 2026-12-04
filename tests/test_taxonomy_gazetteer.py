@@ -3,6 +3,7 @@ from server.taxonomy import (
     NATURAL_CATEGORIES,
     NON_NATURAL_CATEGORIES,
     SURVIVAL_CHECKLISTS,
+    classify_crisis_article,
     classify_non_natural_article,
     is_siren_eligible,
 )
@@ -11,6 +12,8 @@ from server.taxonomy import (
 def test_news_diplomatic_headline_never_siren_eligible():
     assert is_siren_eligible("news_rss", "red") is False
     assert is_siren_eligible("cyber_advisory", "red") is False
+    assert is_siren_eligible("health_advisory", "red") is False
+    assert is_siren_eligible("security_advisory", "red") is False
     assert is_siren_eligible("official_hazard", "orange") is True
     assert is_siren_eligible("official_hazard", "red") is True
     assert is_siren_eligible("official_hazard", "green") is False
@@ -52,6 +55,9 @@ def test_taxonomy_categories_and_checklists():
         "volcano",
         "drought_landslide",
         "space_weather",
+        "epidemic_pandemic",
+        "air_quality_haze",
+        "famine_food_crisis",
     }
     expected_non_natural = {
         "industrial_chemical",
@@ -61,6 +67,12 @@ def test_taxonomy_categories_and_checklists():
         "cyber_telecom",
         "transport_disaster",
         "armed_conflict",
+        "civil_war",
+        "civil_unrest",
+        "terrorism_security",
+        "financial_crisis",
+        "supply_chain_energy",
+        "humanitarian_displacement",
         "structural_fire",
     }
     assert set(NATURAL_CATEGORIES.keys()) == expected_natural
@@ -70,6 +82,45 @@ def test_taxonomy_categories_and_checklists():
         assert cat in SURVIVAL_CHECKLISTS
         assert isinstance(SURVIVAL_CHECKLISTS[cat], list)
         assert len(SURVIVAL_CHECKLISTS[cat]) >= 3
+
+
+def test_expanded_crisis_classifiers():
+    assert classify_crisis_article(
+        "WHO confirms Ebola outbreak spreading in eastern Congo",
+        "Health emergency declared across three districts",
+    ) == ("natural", "epidemic_pandemic", "orange")
+    assert classify_crisis_article(
+        "Famine declared across northern region after crop collapse",
+        "Acute food insecurity reaches IPC Phase 5",
+    ) == ("natural", "famine_food_crisis", "red")
+    assert classify_crisis_article(
+        "Severe dust storm engulfs Baghdad with hazardous air quality",
+        "Flights halted as visibility drops to zero",
+    ) == ("natural", "air_quality_haze", "orange")
+    assert classify_crisis_article(
+        "Rebel offensive intensifies as civil war engulfs Khartoum",
+        "Paramilitary clashes continue near airport",
+    ) == ("non_natural", "civil_war", "orange")
+    assert classify_crisis_article(
+        "Violent protests and martial law curfew imposed in capital",
+        "Police clash with protesters across downtown squares",
+    ) == ("non_natural", "civil_unrest", "red")
+    assert classify_crisis_article(
+        "Bank run and currency collapse trigger capital controls in Beirut",
+        "Sovereign default sparks banking crisis",
+    ) == ("non_natural", "financial_crisis", "red")
+    assert classify_crisis_article(
+        "Red Sea shipping attacks force Suez Canal cargo diversions",
+        "Maritime chokepoint shipping disruption hits global freight",
+    ) == ("non_natural", "supply_chain_energy", "orange")
+    assert classify_crisis_article(
+        "Refugee crisis overwhelms border camps with millions displaced",
+        "Humanitarian emergency escalates along northern frontier",
+    ) == ("non_natural", "humanitarian_displacement", "red")
+    assert classify_crisis_article(
+        "Tech firm stock price falls 3% after quarterly earnings call",
+        "Share price valuation adjusted by analysts",
+    ) is None
 
 
 def test_non_natural_classifier_edge_cases():

@@ -17,7 +17,7 @@ import httpx
 
 from server.gazetteer import GAZETTEER, resolve_location
 from server.models import FeedStatus, HazardEvent, category_label_for
-from server.taxonomy import classify_non_natural_article
+from server.taxonomy import classify_crisis_article, classify_non_natural_article
 
 if TYPE_CHECKING:
     from server.store import HazardStore
@@ -63,8 +63,16 @@ RELIEFWEB_UPDATES_URL = "https://reliefweb.int/updates/rss.xml"
 CLOUDFLARE_STATUS_URL = "https://www.cloudflarestatus.com/api/v2/summary.json"
 CISA_KEV_URL = "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json"
 BBC_WORLD_RSS_URL = "https://feeds.bbci.co.uk/news/world/rss.xml"
+BBC_BUSINESS_RSS_URL = "https://feeds.bbci.co.uk/news/business/rss.xml"
 AL_JAZEERA_RSS_URL = "https://www.aljazeera.com/xml/rss/all.xml"
 SKY_NEWS_RSS_URL = "https://feeds.skynews.com/feeds/rss/world.xml"
+SKY_BUSINESS_RSS_URL = "https://feeds.skynews.com/feeds/rss/business.xml"
+CNBC_ECONOMY_RSS_URL = "https://search.cnbc.com/rs/search/combinedcms/view.xml?partnerId=wrss01&id=20910258"
+WHO_DON_API_URL = "https://www.who.int/api/news/diseaseoutbreaknews?$orderby=PublicationDate%20desc&$top=30"
+CDC_TRAVEL_HEALTH_RSS_URL = "https://wwwnc.cdc.gov/travel/rss/notices.xml"
+STATE_DEPT_ADVISORIES_RSS_URL = "https://travel.state.gov/_res/rss/TAsTWs.xml"
+UN_PEACE_SECURITY_RSS_URL = "https://news.un.org/feed/subscribe/en/news/topic/peace-and-security/feed/rss.xml"
+UN_HEALTH_RSS_URL = "https://news.un.org/feed/subscribe/en/news/topic/health/feed/rss.xml"
 
 _HTML_TAG_RE = re.compile(r"<[^>]+>")
 _SPACE_RE = re.compile(r"\s+")
@@ -88,14 +96,25 @@ for _entry in GAZETTEER:
 _COUNTRY_ALIASES: dict[str, str] = {
     "usa": "united states",
     "u.s.": "united states",
+    "united states of america": "united states",
     "uk": "united kingdom",
     "turkey": "turkey",
     "türkiye": "turkey",
     "turkiye": "turkey",
     "uae": "united arab emirates",
     "dr congo": "democratic republic of the congo",
+    "drc": "democratic republic of the congo",
     "south korea": "south korea",
     "north korea": "north korea",
+    "syrian arab republic": "syria",
+    "republic of south sudan": "south sudan",
+    "burma": "myanmar",
+    "iran, islamic republic of": "iran",
+    "venezuela, bolivarian republic of": "venezuela",
+    "russian federation": "russia",
+    "occupied palestinian territory": "palestine",
+    "west bank": "palestine",
+    "gaza": "palestine",
 }
 
 _COUNTRY_PATTERN = re.compile(
@@ -682,6 +701,8 @@ _EONET_CATEGORY_MAP: dict[str, str] = {
     "snow": "blizzard",
     "seaLakeIce": "blizzard",
     "tempExtremes": "heatwave_cold",
+    "dustHaze": "air_quality_haze",
+    "waterColor": "air_quality_haze",
 }
 
 
@@ -809,6 +830,8 @@ def _map_nws_subcategory(event_name: str) -> str:
         return "blizzard"
     if any(k in low for k in ("heat", "cold", "chill")):
         return "heatwave_cold"
+    if any(k in low for k in ("air quality", "dust storm", "blowing dust", "dense smoke", "haze")):
+        return "air_quality_haze"
     if any(k in low for k in ("fire", "red flag")):
         return "wildfire"
     if "volcan" in low or "ash" in low:
@@ -1271,19 +1294,24 @@ def parse_meteoalarm_rss(xml_text: str) -> list[HazardEvent]:
     return events
 
 
-_GLIDE_SUBCATEGORY_PREFIXES: dict[str, str] = {
-    "EQ": "earthquake",
-    "TS": "tsunami",
-    "FL": "flood",
-    "FF": "flood",
-    "TC": "cyclone",
-    "VO": "volcano",
-    "WF": "wildfire",
-    "DR": "drought_landslide",
-    "LS": "drought_landslide",
-    "CW": "heatwave_cold",
-    "HW": "heatwave_cold",
-    "ST": "tornado_storm",
+_GLIDE_SUBCATEGORY_PREFIXES: dict[str, tuple[str, str]] = {
+    "EQ": ("natural", "earthquake"),
+    "TS": ("natural", "tsunami"),
+    "FL": ("natural", "flood"),
+    "FF": ("natural", "flood"),
+    "TC": ("natural", "cyclone"),
+    "VO": ("natural", "volcano"),
+    "WF": ("natural", "wildfire"),
+    "DR": ("natural", "drought_landslide"),
+    "LS": ("natural", "drought_landslide"),
+    "CW": ("natural", "heatwave_cold"),
+    "HW": ("natural", "heatwave_cold"),
+    "ST": ("natural", "tornado_storm"),
+    "EP": ("natural", "epidemic_pandemic"),
+    "IN": ("natural", "epidemic_pandemic"),
+    "CE": ("non_natural", "humanitarian_displacement"),
+    "AC": ("non_natural", "armed_conflict"),
+    "OT": ("non_natural", "humanitarian_displacement"),
 }
 
 _RELIEFWEB_NON_INCIDENT_RE = re.compile(
@@ -1298,6 +1326,29 @@ def _match_natural_keywords(text: str) -> str | None:
         return "tsunami"
     if any(k in low for k in ("earthquake", "seismic")):
         return "earthquake"
+    if any(
+        k in low
+        for k in (
+            "epidemic",
+            "pandemic",
+            "cholera",
+            "ebola",
+            "marburg",
+            "mpox",
+            "dengue",
+            "measles",
+            "polio",
+            "yellow fever",
+            "lassa fever",
+            "meningitis",
+            "disease outbreak",
+        )
+    ):
+        return "epidemic_pandemic"
+    if any(k in low for k in ("famine", "food insecurity", "acute malnutrition", "food crisis")):
+        return "famine_food_crisis"
+    if any(k in low for k in ("dust storm", "sandstorm", "toxic smog", "air quality")):
+        return "air_quality_haze"
     if any(k in low for k in ("flood", "flash flood", "inundation")):
         return "flood"
     if any(k in low for k in ("cyclone", "typhoon", "hurricane", "tropical storm")):
@@ -1323,16 +1374,16 @@ def _map_reliefweb_category(title: str, summary: str, glide_id: str = "") -> tup
     if glide_id:
         prefix = glide_id.split("-", 1)[0].upper()
         if prefix in _GLIDE_SUBCATEGORY_PREFIXES:
-            return "natural", _GLIDE_SUBCATEGORY_PREFIXES[prefix]
+            return _GLIDE_SUBCATEGORY_PREFIXES[prefix]
 
     title_nat = _match_natural_keywords(title)
     if title_nat:
         return "natural", title_nat
 
-    # Only match non-natural incident on title + clean body when not a funding release.
-    cls = classify_non_natural_article(title, summary)
+    # Match non-natural or biological/famine crisis signals when not a funding release.
+    cls = classify_crisis_article(title, summary)
     if cls:
-        return "non_natural", cls[0]
+        return cls[0], cls[1]
 
     if glide_id:
         body_nat = _match_natural_keywords(summary)
@@ -1534,10 +1585,10 @@ def parse_news_rss(
         if not title:
             continue
 
-        classification = classify_non_natural_article(title, summary)
+        classification = classify_crisis_article(title, summary)
         if classification is None:
             continue
-        subcategory, severity = classification
+        domain, subcategory, severity = classification
 
         geo = _resolve_geo(f"{title} {summary}", allow_country_fallback=True)
         if not geo:
@@ -1558,7 +1609,7 @@ def parse_news_rss(
         events.append(
             _make_event(
                 event_id=f"news-{title_hash[:16]}",
-                domain="non_natural",
+                domain=domain,
                 subcategory=subcategory,
                 title=title,
                 summary=summary,
@@ -1566,7 +1617,7 @@ def parse_news_rss(
                 lon=lon,
                 severity=severity,
                 severity_score=_SEVERITY_BASE_SCORE[severity],
-                radius_km=35.0,
+                radius_km=45.0,
                 magnitude_or_metric=f"{source_name} Report",
                 population_exposed=0,
                 country=country,
@@ -1576,6 +1627,206 @@ def parse_news_rss(
                 source_url=_extract_link(item),
                 published_at=pub_iso,
                 feed_id=feed_id,
+            )
+        )
+    return events
+
+
+def parse_who_don_json(data: dict[str, Any]) -> list[HazardEvent]:
+    """Normalize WHO Disease Outbreak News JSON API items into epidemic/pandemic HazardEvents."""
+    events: list[HazardEvent] = []
+    seen_ids: set[str] = set()
+    for item in data.get("value") or []:
+        title = str(item.get("Title") or "").strip()
+        if not title:
+            continue
+        url_name = str(item.get("UrlName") or item.get("Id") or title).strip()
+        summary = _strip_html(str(item.get("Overview") or item.get("Summary") or title)) or title
+        pub_at = str(item.get("PublicationDate") or item.get("LastModified") or "")
+        upd_at = str(item.get("LastModified") or pub_at)
+
+        geo = _resolve_geo(title, allow_country_fallback=True)
+        if geo:
+            lat, lon, country, region = geo
+        elif "global" in title.lower() or "multi-country" in title.lower():
+            lat, lon, country, region = 46.2044, 6.1432, "Global", "Global"
+        else:
+            continue
+
+        low = f"{title} {summary}".lower()
+        if any(
+            k in low
+            for k in ("pandemic", "pheic", "ebola", "marburg", "h5n1", "lassa", "plague", "nipah", "cholera")
+        ):
+            severity = "red"
+        else:
+            severity = "orange"
+
+        digest = hashlib.sha256(url_name.encode("utf-8")).hexdigest()[:14]
+        eid = f"who-don-{digest}"
+        if eid in seen_ids:
+            continue
+        seen_ids.add(eid)
+
+        source_url = (
+            f"https://www.who.int/emergencies/disease-outbreak-news/item/{url_name}"
+            if url_name and not url_name.startswith("http")
+            else "https://www.who.int/emergencies/disease-outbreak-news"
+        )
+
+        events.append(
+            _make_event(
+                event_id=eid,
+                domain="natural",
+                subcategory="epidemic_pandemic",
+                title=title,
+                summary=summary[:420],
+                lat=lat,
+                lon=lon,
+                severity=severity,
+                severity_score=_SEVERITY_BASE_SCORE[severity],
+                radius_km=120.0,
+                magnitude_or_metric="WHO Outbreak Alert",
+                population_exposed=0,
+                country=country,
+                region=region,
+                source_name="WHO Disease Outbreak News",
+                source_type="health_advisory",
+                source_url=source_url,
+                published_at=pub_at,
+                updated_at=upd_at,
+                feed_id="who_don",
+            )
+        )
+    return events
+
+
+def parse_cdc_travel_health_rss(xml_text: str) -> list[HazardEvent]:
+    """Normalize CDC Travel Health Notices RSS into epidemic/pandemic HazardEvents."""
+    root = _parse_xml_safe(xml_text)
+    events: list[HazardEvent] = []
+    seen_ids: set[str] = set()
+    for item in root.findall("./channel/item"):
+        title = _child_text(item, "title")
+        if not title:
+            continue
+        desc = _strip_html(_child_text(item, "description")) or title
+        low = title.lower()
+        if "level 4" in low or "level 3" in low:
+            severity = "red"
+            level_label = "CDC Level 3-4 Outbreak"
+        elif "level 2" in low:
+            severity = "orange"
+            level_label = "CDC Level 2 Alert"
+        else:
+            severity = "yellow"
+            level_label = "CDC Level 1 Watch"
+
+        geo = _resolve_geo(f"{title} {desc}", allow_country_fallback=True)
+        if not geo:
+            if "global" in low:
+                lat, lon, country, region = 33.7490, -84.3880, "Global", "Global"
+            else:
+                continue
+        else:
+            lat, lon, country, region = geo
+
+        link = _extract_link(item) or "https://wwwnc.cdc.gov/travel/notices"
+        digest = hashlib.sha256(f"{title}|{link}".encode("utf-8")).hexdigest()[:14]
+        eid = f"cdc-thn-{digest}"
+        if eid in seen_ids:
+            continue
+        seen_ids.add(eid)
+
+        events.append(
+            _make_event(
+                event_id=eid,
+                domain="natural",
+                subcategory="epidemic_pandemic",
+                title=title,
+                summary=desc[:420],
+                lat=lat,
+                lon=lon,
+                severity=severity,
+                severity_score=_SEVERITY_BASE_SCORE[severity],
+                radius_km=100.0,
+                magnitude_or_metric=level_label,
+                population_exposed=0,
+                country=country,
+                region=region,
+                source_name="CDC Travel Health",
+                source_type="health_advisory",
+                source_url=link,
+                published_at=_child_text(item, "pubDate"),
+                feed_id="cdc_travel_health",
+            )
+        )
+    return events
+
+
+def parse_state_dept_advisories_rss(xml_text: str) -> list[HazardEvent]:
+    """Normalize US Dept of State Level 3 & Level 4 Travel Advisories into security/conflict HazardEvents."""
+    root = _parse_xml_safe(xml_text)
+    events: list[HazardEvent] = []
+    seen_ids: set[str] = set()
+    for item in root.findall("./channel/item"):
+        title = _child_text(item, "title")
+        if not title:
+            continue
+        if "Level 4" in title:
+            severity = "red"
+            level_label = "Level 4: Do Not Travel"
+        elif "Level 3" in title:
+            severity = "orange"
+            level_label = "Level 3: Reconsider Travel"
+        else:
+            continue
+
+        desc = _strip_html(_child_text(item, "description")) or title
+        country_part = title.split(" - Level", 1)[0].strip()
+        geo = _resolve_geo(country_part, allow_country_fallback=True)
+        if not geo:
+            continue
+        lat, lon, country, region = geo
+
+        low = f"{title} {desc}".lower()
+        if any(k in low for k in ("civil war", "coup", "insurg", "militia", "internal conflict")):
+            subcategory = "civil_war"
+        elif any(k in low for k in ("armed conflict", "war", "invasion", "missile", "airstrike", "artillery", "landmine")):
+            subcategory = "armed_conflict"
+        elif any(k in low for k in ("terrorism", "terrorist", "kidnapping", "hostage", "wrongful detention")):
+            subcategory = "terrorism_security"
+        else:
+            subcategory = "civil_unrest"
+
+        link = _extract_link(item) or "https://travel.state.gov/"
+        digest = hashlib.sha256(f"{country_part}|{level_label}".encode("utf-8")).hexdigest()[:14]
+        eid = f"state-ta-{digest}"
+        if eid in seen_ids:
+            continue
+        seen_ids.add(eid)
+
+        events.append(
+            _make_event(
+                event_id=eid,
+                domain="non_natural",
+                subcategory=subcategory,
+                title=title,
+                summary=desc[:420],
+                lat=lat,
+                lon=lon,
+                severity=severity,
+                severity_score=_SEVERITY_BASE_SCORE[severity],
+                radius_km=150.0 if severity == "red" else 100.0,
+                magnitude_or_metric=level_label,
+                population_exposed=0,
+                country=country,
+                region=region,
+                source_name="US State Dept",
+                source_type="security_advisory",
+                source_url=link,
+                published_at=_child_text(item, "pubDate"),
+                feed_id="state_dept_advisories",
             )
         )
     return events
@@ -1743,8 +1994,28 @@ async def sync_all_feeds(
     async def fetch_cisa_kev() -> list[HazardEvent]:
         return parse_cyber_feeds(cisa_kev_data=await _get_json(CISA_KEV_URL))
 
+    async def fetch_who_don() -> list[HazardEvent]:
+        return parse_who_don_json(await _get_json(WHO_DON_API_URL))
+
+    async def fetch_cdc_travel() -> list[HazardEvent]:
+        return parse_cdc_travel_health_rss(await _get_text(CDC_TRAVEL_HEALTH_RSS_URL))
+
+    async def fetch_state_dept() -> list[HazardEvent]:
+        return parse_state_dept_advisories_rss(await _get_text(STATE_DEPT_ADVISORIES_RSS_URL))
+
     async def fetch_news(feed_id: str, name: str, url: str) -> list[HazardEvent]:
         return parse_news_rss(await _get_text(url), source_name=name, feed_id=feed_id)
+
+    news_dedup_feeds = {
+        "bbc_world",
+        "bbc_business",
+        "al_jazeera",
+        "sky_news",
+        "sky_business",
+        "cnbc_economy",
+        "un_peace_security",
+        "un_health",
+    }
 
     try:
         tasks = [
@@ -1757,15 +2028,39 @@ async def sync_all_feeds(
             _run_feed("noaa_swpc", "NOAA Space Weather", "official_hazard", NOAA_SWPC_URL, fetch_swpc),
             _run_feed("volcano_gvp", "Smithsonian GVP Volcanoes", "official_hazard", SMITHSONIAN_GVP_URL, fetch_gvp),
             _run_feed("meteoalarm", "MeteoAlarm Europe", "official_hazard", METEOALARM_RSS_URL, fetch_meteoalarm),
+            _run_feed("who_don", "WHO Disease Outbreak News", "health_advisory", WHO_DON_API_URL, fetch_who_don),
+            _run_feed("cdc_travel_health", "CDC Travel Health Notices", "health_advisory", CDC_TRAVEL_HEALTH_RSS_URL, fetch_cdc_travel),
+            _run_feed("state_dept_advisories", "US State Dept Advisories", "security_advisory", STATE_DEPT_ADVISORIES_RSS_URL, fetch_state_dept),
             _run_feed("reliefweb", "ReliefWeb UN OCHA", "news_rss", RELIEFWEB_DISASTERS_URL, fetch_reliefweb),
             _run_feed("cloudflare_status", "Cloudflare Status", "cyber_advisory", CLOUDFLARE_STATUS_URL, fetch_cloudflare),
             _run_feed("cisa_kev", "CISA KEV Advisories", "cyber_advisory", CISA_KEV_URL, fetch_cisa_kev),
+            _run_feed(
+                "un_peace_security",
+                "UN Peace & Security",
+                "news_rss",
+                UN_PEACE_SECURITY_RSS_URL,
+                lambda: fetch_news("un_peace_security", "UN Peace & Security", UN_PEACE_SECURITY_RSS_URL),
+            ),
+            _run_feed(
+                "un_health",
+                "UN Health",
+                "news_rss",
+                UN_HEALTH_RSS_URL,
+                lambda: fetch_news("un_health", "UN Health", UN_HEALTH_RSS_URL),
+            ),
             _run_feed(
                 "bbc_world",
                 "BBC World",
                 "news_rss",
                 BBC_WORLD_RSS_URL,
                 lambda: fetch_news("bbc_world", "BBC World", BBC_WORLD_RSS_URL),
+            ),
+            _run_feed(
+                "bbc_business",
+                "BBC Business",
+                "news_rss",
+                BBC_BUSINESS_RSS_URL,
+                lambda: fetch_news("bbc_business", "BBC Business", BBC_BUSINESS_RSS_URL),
             ),
             _run_feed(
                 "al_jazeera",
@@ -1781,6 +2076,20 @@ async def sync_all_feeds(
                 SKY_NEWS_RSS_URL,
                 lambda: fetch_news("sky_news", "Sky News", SKY_NEWS_RSS_URL),
             ),
+            _run_feed(
+                "sky_business",
+                "Sky Business",
+                "news_rss",
+                SKY_BUSINESS_RSS_URL,
+                lambda: fetch_news("sky_business", "Sky Business", SKY_BUSINESS_RSS_URL),
+            ),
+            _run_feed(
+                "cnbc_economy",
+                "CNBC Economy",
+                "news_rss",
+                CNBC_ECONOMY_RSS_URL,
+                lambda: fetch_news("cnbc_economy", "CNBC Economy", CNBC_ECONOMY_RSS_URL),
+            ),
         ]
         results = await asyncio.gather(*tasks)
 
@@ -1788,7 +2097,7 @@ async def sync_all_feeds(
         statuses: list[FeedStatus] = []
         news_seen: set[str] = set()
         for feed_events, status in results:
-            if status.feed_id in {"bbc_world", "al_jazeera", "sky_news"} and status.status == "OK":
+            if status.feed_id in news_dedup_feeds and status.status == "OK":
                 deduped: list[HazardEvent] = []
                 for ev in feed_events:
                     t_hash = _news_dedup_hash(ev.title)

@@ -140,13 +140,13 @@
       });
     }
 
-    // Checklist selector (all 19)
+    // Checklist selector (all 28)
     var cSelect = $("checklist-category-select");
     if (cSelect) {
       cSelect.innerHTML = "";
       var groups = [
-        { label: "Natural Disasters (11)", map: DC.NATURAL_CATEGORIES },
-        { label: "Non-Natural & Infrastructure (8)", map: DC.NON_NATURAL_CATEGORIES }
+        { label: "Natural & Biological (" + Object.keys(DC.NATURAL_CATEGORIES).length + ")", map: DC.NATURAL_CATEGORIES },
+        { label: "Geopolitical, Economic & Non-Natural (" + Object.keys(DC.NON_NATURAL_CATEGORIES).length + ")", map: DC.NON_NATURAL_CATEGORIES }
       ];
       groups.forEach(function (g) {
         var optgroup = document.createElement("optgroup");

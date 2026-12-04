@@ -98,10 +98,90 @@
       icon: "sun",
       color: "#f59e0b",
       description: "Geomagnetic storms, solar flares, and radiation belt events."
+    },
+    epidemic_pandemic: {
+      id: "epidemic_pandemic",
+      label: "Epidemic & Pandemic",
+      group: "natural",
+      icon: "biohazard",
+      color: "#10b981",
+      description: "Infectious disease outbreaks, WHO PHEIC alerts, epidemics, and pandemics."
+    },
+    air_quality_haze: {
+      id: "air_quality_haze",
+      label: "Air Quality & Dust",
+      group: "natural",
+      icon: "cloud-fog",
+      color: "#94a3b8",
+      description: "Severe dust storms, hazardous PM2.5 smog, and toxic smoke plumes."
+    },
+    famine_food_crisis: {
+      id: "famine_food_crisis",
+      label: "Famine & Food Crisis",
+      group: "natural",
+      icon: "wheat-off",
+      color: "#d97706",
+      description: "IPC Phase 4-5 famine emergencies, acute food insecurity, and water scarcity."
     }
   };
 
   var NON_NATURAL_CATEGORIES = {
+    armed_conflict: {
+      id: "armed_conflict",
+      label: "Wars & Armed Conflict",
+      group: "non_natural",
+      icon: "shield-alert",
+      color: "#dc2626",
+      description: "Interstate wars, airstrikes, missile barrages, shelling, and military invasions."
+    },
+    civil_war: {
+      id: "civil_war",
+      label: "Civil War & Insurgency",
+      group: "non_natural",
+      icon: "swords",
+      color: "#b91c1c",
+      description: "Internal armed conflicts, coups d'état, rebel offensives, and militia clashes."
+    },
+    civil_unrest: {
+      id: "civil_unrest",
+      label: "Civil Unrest & Riots",
+      group: "non_natural",
+      icon: "megaphone",
+      color: "#f43f5e",
+      description: "Violent protests, mass riots, martial law, curfews, and state-of-emergency crackdowns."
+    },
+    terrorism_security: {
+      id: "terrorism_security",
+      label: "Terrorism & Security",
+      group: "non_natural",
+      icon: "alert-octagon",
+      color: "#991b1b",
+      description: "Terrorist attacks, bombings, hostage crises, and extreme security travel advisories."
+    },
+    financial_crisis: {
+      id: "financial_crisis",
+      label: "Financial & Currency Crisis",
+      group: "non_natural",
+      icon: "trending-down",
+      color: "#fbbf24",
+      description: "Bank runs, sovereign debt defaults, hyperinflation, currency crashes, and systemic market shocks."
+    },
+    supply_chain_energy: {
+      id: "supply_chain_energy",
+      label: "Supply Chain & Energy",
+      group: "non_natural",
+      icon: "ship",
+      color: "#06b6d4",
+      description: "Maritime chokepoint blockades, fuel rationing, pipeline cutoffs, and airspace closures."
+    },
+    humanitarian_displacement: {
+      id: "humanitarian_displacement",
+      label: "Mass Displacement",
+      group: "non_natural",
+      icon: "users",
+      color: "#e11d48",
+      description: "Refugee emergencies, mass evacuations, border closures, and humanitarian corridor collapses."
+    },
     industrial_chemical: {
       id: "industrial_chemical",
       label: "Industrial & Chemical",
@@ -149,14 +229,6 @@
       icon: "train",
       color: "#ec4899",
       description: "Major aviation crashes, rail derailments, and bridge collapses."
-    },
-    armed_conflict: {
-      id: "armed_conflict",
-      label: "Armed Conflict & Strikes",
-      group: "non_natural",
-      icon: "shield-alert",
-      color: "#dc2626",
-      description: "Active kinetic strikes, shelling, and urban conflict zones."
     },
     structural_fire: {
       id: "structural_fire",
@@ -236,6 +308,60 @@
       "Expect GPS, HF radio, and satellite internet degradation; keep offline maps ready.",
       "Maintain local cash and backup battery banks in case of regional power fluctuations.",
       "Monitor official aviation and grid operator advisories for restoration timelines."
+    ],
+    epidemic_pandemic: [
+      "Follow WHO, CDC, and national Ministry of Health guidance for transmission mode (respiratory, vector, or waterborne).",
+      "Stock a 14-day supply of essential medications, oral rehydration salts, thermometer, soap, and N95/FFP2 masks.",
+      "Avoid crowded enclosed spaces, unsafe water/food sources, or mosquito vectors depending on the pathogen.",
+      "Isolate early if symptomatic and contact medical hotlines before visiting clinics to avoid spreading infection."
+    ],
+    air_quality_haze: [
+      "Stay indoors with windows and doors sealed; run HEPA air purifiers or recirculating AC filters.",
+      "Wear a properly fitted N95/KN95/FFP2 respirator if outdoor travel is unavoidable.",
+      "Avoid outdoor exercise, especially for children, seniors, and anyone with asthma or cardiac conditions.",
+      "Pull over safely with lights off during zero-visibility dust storms ('Pull Aside, Stay Alive')."
+    ],
+    famine_food_crisis: [
+      "Prioritize safe drinking water (boil, filter, or chlorine-treat) and calorie-dense non-perishable staples.",
+      "Verify official humanitarian food distribution sites and community nutrition clinics via UN/local agencies.",
+      "Protect vulnerable infants, pregnant women, and elderly members with micronutrient and hydration support.",
+      "Coordinate with local mutual-aid networks and avoid hoarding rumors that destabilize local markets."
+    ],
+    civil_war: [
+      "Monitor checkpoint locations, faction control lines, and verified humanitarian evacuation corridors.",
+      "Keep physical copies of identity documents, offline maps, backup power, and multi-currency cash.",
+      "Avoid political symbols, photographing armed checkpoints, and night travel outside safe zones.",
+      "Register with your embassy or humanitarian coordination desk and establish family check-in times."
+    ],
+    civil_unrest: [
+      "Avoid protest zones, government plazas, transit hubs, and police barricades; monitor curfew hours.",
+      "If caught near tear gas, move upwind immediately, do not rub eyes, and flush face with clean water.",
+      "Keep a charged phone, offline maps, and alternative walking routes home in case transit shuts down.",
+      "Maintain a 72-hour household buffer of water, food, cash, and medications during prolonged strikes."
+    ],
+    terrorism_security: [
+      "Follow 'Run, Hide, Tell': evacuate immediately if safe, hide behind solid cover out of sight, silence phone.",
+      "Avoid secondary explosions by clearing the perimeter rapidly and staying away from unattended packages.",
+      "Follow emergency responder commands with hands visible and report verified details only.",
+      "Monitor official embassy and local police advisories before resuming transit through affected districts."
+    ],
+    financial_crisis: [
+      "Keep a diversified emergency buffer in small-denomination physical cash for 1-2 weeks of essentials.",
+      "Maintain access to at least two independent financial institutions/payment rails in case of bank holidays.",
+      "Avoid panic-driven fraudulent recovery schemes, fake currency exchanges, or unverified transfer apps.",
+      "Review official central bank deposit-insurance notices, capital-control rules, and essential supply budgets."
+    ],
+    supply_chain_energy: [
+      "Keep vehicle fuel tanks above half during energy disruptions and store safe backup lighting/power banks.",
+      "Refill critical prescription medications early before distribution delays affect local pharmacies.",
+      "For consultants/operations: activate dual-source suppliers, alternate ports/routes, and buffer inventory.",
+      "Avoid unsafe indoor fuel storage or unvented generators during rationing or heating shortages."
+    ],
+    humanitarian_displacement: [
+      "Pack lightweight grab-bags: waterproof ID/civil docs, meds, water purification tablets, cash, and phone chargers.",
+      "Verify border crossing status, visa/asylum rules, and official UNHCR/Red Cross reception points before departing.",
+      "Travel in daylight on verified routes and share live checkpoints with trusted family contacts.",
+      "Protect children with written emergency contact cards and guard against trafficking or unofficial brokers."
     ],
     industrial_chemical: [
       "Shelter in place immediately unless ordered to evacuate upwind of the plume.",
@@ -324,7 +450,7 @@
     "swpc",
     "eonet"
   ]);
-  var SIREN_BLOCKED_SOURCES = new Set(["news_rss", "cyber_advisory", "rss", "news"]);
+  var SIREN_BLOCKED_SOURCES = new Set(["news_rss", "cyber_advisory", "health_advisory", "security_advisory", "rss", "news"]);
 
   var state = {
     hazards: [],

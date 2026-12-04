@@ -12,7 +12,9 @@ ALL_SUBCATEGORIES: dict[str, dict] = {**NATURAL_CATEGORIES, **NON_NATURAL_CATEGO
 VALID_DOMAINS: frozenset[str] = frozenset({"natural", "non_natural"})
 VALID_SEVERITIES: frozenset[str] = frozenset({"red", "orange", "yellow", "green"})
 VALID_PROVENANCES: frozenset[str] = frozenset({"LIVE", "CACHED"})
-VALID_SOURCE_TYPES: frozenset[str] = frozenset({"official_hazard", "news_rss", "cyber_advisory"})
+VALID_SOURCE_TYPES: frozenset[str] = frozenset(
+    {"official_hazard", "news_rss", "cyber_advisory", "health_advisory", "security_advisory"}
+)
 
 _SOURCE_NAME_TO_FEED_ID: dict[str, str] = {
     "usgs": "usgs",
@@ -38,8 +40,18 @@ _SOURCE_NAME_TO_FEED_ID: dict[str, str] = {
     "cisa": "cisa_kev",
     "bbc world": "bbc_world",
     "bbc": "bbc_world",
+    "bbc business": "bbc_business",
     "al jazeera": "al_jazeera",
     "sky news": "sky_news",
+    "sky business": "sky_business",
+    "cnbc economy": "cnbc_economy",
+    "who don": "who_don",
+    "who disease outbreak news": "who_don",
+    "cdc travel health": "cdc_travel_health",
+    "us state dept": "state_dept_advisories",
+    "us state dept travel advisories": "state_dept_advisories",
+    "un peace & security": "un_peace_security",
+    "un health": "un_health",
 }
 
 

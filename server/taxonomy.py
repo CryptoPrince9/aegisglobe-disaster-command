@@ -1,4 +1,4 @@
-"""Hazard taxonomy, offline survival checklists, and strict news classifier."""
+"""Hazard taxonomy (28 categories), offline survival checklists, and strict crisis classifier."""
 
 from __future__ import annotations
 
@@ -93,9 +93,89 @@ NATURAL_CATEGORIES: dict[str, dict] = {
         "color": "#f59e0b",
         "description": "Geomagnetic storms, solar flares, and radiation belt events.",
     },
+    "epidemic_pandemic": {
+        "id": "epidemic_pandemic",
+        "label": "Epidemic & Pandemic",
+        "group": "natural",
+        "icon": "biohazard",
+        "color": "#10b981",
+        "description": "Infectious disease outbreaks, WHO PHEIC alerts, epidemics, and pandemics.",
+    },
+    "air_quality_haze": {
+        "id": "air_quality_haze",
+        "label": "Air Quality & Dust",
+        "group": "natural",
+        "icon": "cloud-fog",
+        "color": "#94a3b8",
+        "description": "Severe dust storms, hazardous PM2.5 smog, and toxic smoke plumes.",
+    },
+    "famine_food_crisis": {
+        "id": "famine_food_crisis",
+        "label": "Famine & Food Crisis",
+        "group": "natural",
+        "icon": "wheat-off",
+        "color": "#d97706",
+        "description": "IPC Phase 4-5 famine emergencies, acute food insecurity, and water scarcity.",
+    },
 }
 
 NON_NATURAL_CATEGORIES: dict[str, dict] = {
+    "armed_conflict": {
+        "id": "armed_conflict",
+        "label": "Wars & Armed Conflict",
+        "group": "non_natural",
+        "icon": "shield-alert",
+        "color": "#dc2626",
+        "description": "Interstate wars, airstrikes, missile barrages, shelling, and military invasions.",
+    },
+    "civil_war": {
+        "id": "civil_war",
+        "label": "Civil War & Insurgency",
+        "group": "non_natural",
+        "icon": "swords",
+        "color": "#b91c1c",
+        "description": "Internal armed conflicts, coups d'état, rebel offensives, and militia clashes.",
+    },
+    "civil_unrest": {
+        "id": "civil_unrest",
+        "label": "Civil Unrest & Riots",
+        "group": "non_natural",
+        "icon": "megaphone",
+        "color": "#f43f5e",
+        "description": "Violent protests, mass riots, martial law, curfews, and state-of-emergency crackdowns.",
+    },
+    "terrorism_security": {
+        "id": "terrorism_security",
+        "label": "Terrorism & Security",
+        "group": "non_natural",
+        "icon": "alert-octagon",
+        "color": "#991b1b",
+        "description": "Terrorist attacks, bombings, hostage crises, and extreme security travel advisories.",
+    },
+    "financial_crisis": {
+        "id": "financial_crisis",
+        "label": "Financial & Currency Crisis",
+        "group": "non_natural",
+        "icon": "trending-down",
+        "color": "#fbbf24",
+        "description": "Bank runs, sovereign debt defaults, hyperinflation, currency crashes, and systemic market shocks.",
+    },
+    "supply_chain_energy": {
+        "id": "supply_chain_energy",
+        "label": "Supply Chain & Energy",
+        "group": "non_natural",
+        "icon": "ship",
+        "color": "#06b6d4",
+        "description": "Maritime chokepoint blockades, fuel rationing, pipeline cutoffs, and airspace closures.",
+    },
+    "humanitarian_displacement": {
+        "id": "humanitarian_displacement",
+        "label": "Mass Displacement",
+        "group": "non_natural",
+        "icon": "users",
+        "color": "#e11d48",
+        "description": "Refugee emergencies, mass evacuations, border closures, and humanitarian corridor collapses.",
+    },
     "industrial_chemical": {
         "id": "industrial_chemical",
         "label": "Industrial & Chemical",
@@ -143,14 +223,6 @@ NON_NATURAL_CATEGORIES: dict[str, dict] = {
         "icon": "train",
         "color": "#ec4899",
         "description": "Major aviation crashes, rail derailments, and bridge collapses.",
-    },
-    "armed_conflict": {
-        "id": "armed_conflict",
-        "label": "Armed Conflict & Strikes",
-        "group": "non_natural",
-        "icon": "shield-alert",
-        "color": "#dc2626",
-        "description": "Active kinetic strikes, shelling, and urban conflict zones.",
     },
     "structural_fire": {
         "id": "structural_fire",
@@ -229,6 +301,66 @@ SURVIVAL_CHECKLISTS: dict[str, list[str]] = {
         "Maintain local cash and backup battery banks in case of regional power fluctuations.",
         "Monitor official aviation and grid operator advisories for restoration timelines.",
     ],
+    "epidemic_pandemic": [
+        "Follow WHO, CDC, and national Ministry of Health guidance for transmission mode (respiratory, vector, or waterborne).",
+        "Stock a 14-day supply of essential medications, oral rehydration salts, thermometer, soap, and N95/FFP2 masks.",
+        "Avoid crowded enclosed spaces, unsafe water/food sources, or mosquito vectors depending on the pathogen.",
+        "Isolate early if symptomatic and contact medical hotlines before visiting clinics to avoid spreading infection.",
+    ],
+    "air_quality_haze": [
+        "Stay indoors with windows and doors sealed; run HEPA air purifiers or recirculating AC filters.",
+        "Wear a properly fitted N95/KN95/FFP2 respirator if outdoor travel is unavoidable.",
+        "Avoid outdoor exercise, especially for children, seniors, and anyone with asthma or cardiac conditions.",
+        "Pull over safely with lights off during zero-visibility dust storms ('Pull Aside, Stay Alive').",
+    ],
+    "famine_food_crisis": [
+        "Prioritize safe drinking water (boil, filter, or chlorine-treat) and calorie-dense non-perishable staples.",
+        "Verify official humanitarian food distribution sites and community nutrition clinics via UN/local agencies.",
+        "Protect vulnerable infants, pregnant women, and elderly members with micronutrient and hydration support.",
+        "Coordinate with local mutual-aid networks and avoid hoarding rumors that destabilize local markets.",
+    ],
+    "armed_conflict": [
+        "Move to an interior reinforced room, stairwell, or designated shelter away from glass ('two-wall rule').",
+        "Keep away from windows during sirens or explosions; lie flat and cover your head.",
+        "Prepare a grab bag with passports/IDs, trauma kit, water, power bank, cash, and essential meds.",
+        "Avoid military convoys, radar/energy sites, unexploded ordnance, and active frontlines.",
+    ],
+    "civil_war": [
+        "Monitor checkpoint locations, faction control lines, and verified humanitarian evacuation corridors.",
+        "Keep physical copies of identity documents, offline maps, backup power, and multi-currency cash.",
+        "Avoid political symbols, photographing armed checkpoints, and night travel outside safe zones.",
+        "Register with your embassy or humanitarian coordination desk and establish family check-in times.",
+    ],
+    "civil_unrest": [
+        "Avoid protest zones, government plazas, transit hubs, and police barricades; monitor curfew hours.",
+        "If caught near tear gas, move upwind immediately, do not rub eyes, and flush face with clean water.",
+        "Keep a charged phone, offline maps, and alternative walking routes home in case transit shuts down.",
+        "Maintain a 72-hour household buffer of water, food, cash, and medications during prolonged strikes.",
+    ],
+    "terrorism_security": [
+        "Follow 'Run, Hide, Tell': evacuate immediately if safe, hide behind solid cover out of sight, silence phone.",
+        "Avoid secondary explosions by clearing the perimeter rapidly and staying away from unattended packages.",
+        "Follow emergency responder commands with hands visible and report verified details only.",
+        "Monitor official embassy and local police advisories before resuming transit through affected districts.",
+    ],
+    "financial_crisis": [
+        "Keep a diversified emergency buffer in small-denomination physical cash for 1-2 weeks of essentials.",
+        "Maintain access to at least two independent financial institutions/payment rails in case of bank holidays.",
+        "Avoid panic-driven fraudulent recovery schemes, fake currency exchanges, or unverified transfer apps.",
+        "Review official central bank deposit-insurance notices, capital-control rules, and essential supply budgets.",
+    ],
+    "supply_chain_energy": [
+        "Keep vehicle fuel tanks above half during energy disruptions and store safe backup lighting/power banks.",
+        "Refill critical prescription medications early before distribution delays affect local pharmacies.",
+        "For consultants/operations: activate dual-source suppliers, alternate ports/routes, and buffer inventory.",
+        "Avoid unsafe indoor fuel storage or unvented generators during rationing or heating shortages.",
+    ],
+    "humanitarian_displacement": [
+        "Pack lightweight grab-bags: waterproof ID/civil docs, meds, water purification tablets, cash, and phone chargers.",
+        "Verify border crossing status, visa/asylum rules, and official UNHCR/Red Cross reception points before departing.",
+        "Travel in daylight on verified routes and share live checkpoints with trusted family contacts.",
+        "Protect children with written emergency contact cards and guard against trafficking or unofficial brokers.",
+    ],
     "industrial_chemical": [
         "Shelter in place immediately unless ordered to evacuate upwind of the plume.",
         "Shut off HVAC, fans, and vents; seal window and door gaps with plastic and tape.",
@@ -265,12 +397,6 @@ SURVIVAL_CHECKLISTS: dict[str, list[str]] = {
         "Move upwind if smoke or chemical tankers are involved in a rail or road wreck.",
         "Follow official rerouting and passenger reunification hotlines.",
     ],
-    "armed_conflict": [
-        "Move to an interior reinforced room, stairwell, or designated shelter away from glass.",
-        "Keep away from windows during sirens or explosions; lie flat and cover your head.",
-        "Prepare a grab bag with IDs, trauma kit, water, power bank, and essential meds.",
-        "Avoid unexploded ordnance, suspicious debris, and active military positions.",
-    ],
     "structural_fire": [
         "Evacuate immediately via stairs; never use elevators during a fire alarm.",
         "Stay low beneath toxic smoke layers and test closed doors for heat before opening.",
@@ -293,12 +419,14 @@ OFFICIAL_SIREN_SOURCES: frozenset[str] = frozenset(
         "eonet",
     }
 )
-SIREN_BLOCKED_SOURCES: frozenset[str] = frozenset({"news_rss", "cyber_advisory", "rss", "news"})
+SIREN_BLOCKED_SOURCES: frozenset[str] = frozenset(
+    {"news_rss", "cyber_advisory", "health_advisory", "security_advisory", "rss", "news"}
+)
 SIREN_SEVERITIES: frozenset[str] = frozenset({"red", "orange"})
 
 
 def is_siren_eligible(source_type: str, severity: str) -> bool:
-    """Return True only when an official hazard source reaches red or orange severity."""
+    """Return True only when an official physical hazard source reaches red or orange severity."""
     norm_source = (source_type or "").strip().lower()
     norm_severity = (severity or "").strip().lower()
     if norm_source in SIREN_BLOCKED_SOURCES:
@@ -325,7 +453,50 @@ _NEGATION_PATTERNS: tuple[re.Pattern[str], ...] = tuple(
     )
 )
 
-# Each category maps to bidirectional regex patterns requiring an active disaster/incident signal.
+# Natural / biological crisis patterns extracted from UN / health / world news feeds.
+_NATURAL_CRISIS_PATTERNS: tuple[tuple[str, tuple[re.Pattern[str], ...]], ...] = (
+    (
+        "epidemic_pandemic",
+        (
+            re.compile(
+                r"\b(pandemic|epidemic|disease\s+outbreak|cholera\s+outbreak|ebola\s+outbreak|marburg\s+outbreak|mpox\s+outbreak|dengue\s+outbreak|measles\s+outbreak|polio\s+outbreak|avian\s+flu|bird\s+flu|h5n1|lassa\s+fever|yellow\s+fever|diphtheria\s+outbreak|meningitis\s+outbreak)\b",
+                re.IGNORECASE,
+            ),
+            re.compile(
+                r"\b(outbreak|cases\s+surge|health\s+emergency|quarantine|pheic)\b.*\b(virus|pathogen|cholera|ebola|marburg|mpox|dengue|malaria|typhoid|measles|polio|influenza|fever)\b",
+                re.IGNORECASE,
+            ),
+            re.compile(
+                r"\b(virus|pathogen|cholera|ebola|marburg|mpox|dengue|malaria|typhoid|measles|polio|influenza)\b.*\b(outbreak|epidemic|pandemic|deaths|cases\s+surge|health\s+emergency|quarantine)\b",
+                re.IGNORECASE,
+            ),
+        ),
+    ),
+    (
+        "famine_food_crisis",
+        (
+            re.compile(
+                r"\b(famine\s+declared|catastrophic\s+hunger|acute\s+food\s+insecurity|food\s+crisis|starvation\s+crisis|ipc\s+phase\s*5|severe\s+malnutrition\s+crisis|water\s+crisis)\b",
+                re.IGNORECASE,
+            ),
+            re.compile(
+                r"\b(famine|starvation|severe\s+hunger|acute\s+malnutrition)\b.*\b(threatens|emergency|millions|declared|deaths|worsens|crisis)\b",
+                re.IGNORECASE,
+            ),
+        ),
+    ),
+    (
+        "air_quality_haze",
+        (
+            re.compile(
+                r"\b(severe\s+dust\s+storm|toxic\s+smog|hazardous\s+air\s+quality|extreme\s+air\s+pollution|sandstorm\s+emergency|aqi\s+(?:hits|exceeds|above)\s*[3-9]\d\d)\b",
+                re.IGNORECASE,
+            ),
+        ),
+    ),
+)
+
+# Each non-natural category maps to bidirectional regex patterns requiring an active crisis/incident signal.
 _POSITIVE_CATEGORY_PATTERNS: tuple[tuple[str, tuple[re.Pattern[str], ...]], ...] = (
     (
         "nuclear_radiological",
@@ -399,15 +570,15 @@ _POSITIVE_CATEGORY_PATTERNS: tuple[tuple[str, tuple[re.Pattern[str], ...]], ...]
         "cyber_telecom",
         (
             re.compile(
-                r"\b(ransomware|cyberattack|cyber\s+attack|ddos|telecom\s+outage|network\s+outage|submarine\s+cable\s+cut)\b.*\b(disrupts?|outage|offline|shutdown|emergency|hospital|airport|grid|banking|spreads?)\b",
+                r"\b(ransomware|cyberattack|cyber\s+attack|ddos|telecom\s+outage|network\s+outage|submarine\s+cable\s+cut|internet\s+shutdown)\b.*\b(disrupts?|outage|offline|shutdown|emergency|hospital|airport|grid|banking|spreads?)\b",
                 re.IGNORECASE,
             ),
             re.compile(
-                r"\b(disrupts?|outage|offline|shutdown|emergency|paralyses?|paralyzes?)\b.*\b(ransomware|cyberattack|cyber\s+attack|ddos|telecom|submarine\s+cable)\b",
+                r"\b(disrupts?|outage|offline|shutdown|emergency|paralyses?|paralyzes?)\b.*\b(ransomware|cyberattack|cyber\s+attack|ddos|telecom|submarine\s+cable|internet)\b",
                 re.IGNORECASE,
             ),
             re.compile(
-                r"\b(nationwide\s+telecom\s+outage|major\s+ransomware\s+attack|critical\s+infrastructure\s+cyberattack)\b",
+                r"\b(nationwide\s+telecom\s+outage|major\s+ransomware\s+attack|critical\s+infrastructure\s+cyberattack|nationwide\s+internet\s+blackout)\b",
                 re.IGNORECASE,
             ),
         ),
@@ -430,18 +601,108 @@ _POSITIVE_CATEGORY_PATTERNS: tuple[tuple[str, tuple[re.Pattern[str], ...]], ...]
         ),
     ),
     (
+        "civil_war",
+        (
+            re.compile(
+                r"\b(civil\s+war|military\s+coup|coup\s+d['’]?[eé]tat|coup\s+attempt|rebel\s+(?:offensive|forces|capture|advance|seize)|insurgent\s+(?:attack|offensive)|militia\s+clashes|paramilitary\s+(?:siege|attack|clashes)|junta\s+forces)\b",
+                re.IGNORECASE,
+            ),
+            re.compile(
+                r"\b(rebels|insurgents|militia|paramilitary|separatists)\b.*\b(seize|capture|clashes|battle|killed|offensive|besiege|overrun)\b",
+                re.IGNORECASE,
+            ),
+            re.compile(
+                r"\b(clashes|fighting|siege|killed|overrun)\b.*\b(civil\s+war|rebels|insurgents|paramilitary|militia|junta)\b",
+                re.IGNORECASE,
+            ),
+        ),
+    ),
+    (
+        "terrorism_security",
+        (
+            re.compile(
+                r"\b(terrorist\s+attack|suicide\s+bombing|suicide\s+bomber|car\s+bomb|mass\s+shooting|hostage\s+crisis|militant\s+attack|ied\s+blast|bomb\s+attack)\b",
+                re.IGNORECASE,
+            ),
+            re.compile(
+                r"\b(terrorists?|extremists?|gunmen)\b.*\b(killed|attack|hostages?|embassy|hotel|market|mosque|church|school)\b",
+                re.IGNORECASE,
+            ),
+        ),
+    ),
+    (
         "armed_conflict",
         (
             re.compile(
-                r"\b(missile\s+strike|airstrike|air\s+strike|rocket\s+attack|drone\s+strike|artillery\s+shelling|heavy\s+shelling|bombardment|car\s+bomb)\b",
+                r"\b(missile\s+strike|airstrike|air\s+strike|rocket\s+attack|drone\s+strike|artillery\s+shelling|heavy\s+shelling|bombardment|ground\s+invasion|cross-border\s+(?:strikes?|shelling|clashes)|warplanes?\s+strike|declaration\s+of\s+war)\b",
                 re.IGNORECASE,
             ),
             re.compile(
-                r"\b(air\s+raid\s+sirens|shelling|bombing|explosion|missile)\b.*\b(residential|district|casualties|killed|wounded|evacuation|shelter)\b",
+                r"\b(air\s+raid\s+sirens|shelling|bombing|explosion|missile|frontline|warfare|invasion)\b.*\b(residential|district|casualties|killed|wounded|evacuation|shelter|city|troops)\b",
                 re.IGNORECASE,
             ),
             re.compile(
-                r"\b(casualties|killed|wounded|dozens\s+killed|hundreds\s+killed|evacuation|shelter)\b.*\b(shelling|bombing|airstrike|air\s+strike|missile\s+strike|drone\s+strike|rocket\s+attack|bombardment)\b",
+                r"\b(casualties|killed|wounded|dozens\s+killed|hundreds\s+killed|evacuation|shelter)\b.*\b(shelling|bombing|airstrike|air\s+strike|missile\s+strike|drone\s+strike|rocket\s+attack|bombardment|war)\b",
+                re.IGNORECASE,
+            ),
+        ),
+    ),
+    (
+        "civil_unrest",
+        (
+            re.compile(
+                r"\b(civil\s+unrest|martial\s+law|state\s+of\s+emergency|violent\s+protests?|anti-government\s+riots?|mass\s+riots?|nationwide\s+curfew|curfew\s+imposed|looting\s+and\s+riots|police\s+clash\s+with\s+protesters)\b",
+                re.IGNORECASE,
+            ),
+            re.compile(
+                r"\b(protesters|demonstrators|rioters)\b.*\b(tear\s+gas|clashes|killed|curfew|stormed|barricades|crackdown|martial\s+law)\b",
+                re.IGNORECASE,
+            ),
+            re.compile(
+                r"\b(tear\s+gas|clashes|crackdown|curfew|martial\s+law)\b.*\b(protesters|demonstrators|rioters|unrest)\b",
+                re.IGNORECASE,
+            ),
+        ),
+    ),
+    (
+        "financial_crisis",
+        (
+            re.compile(
+                r"\b(financial\s+crisis|banking\s+crisis|bank\s+run|bank\s+collapse|bank\s+failure|sovereign\s+(?:debt\s+)?default|debt\s+default|currency\s+(?:crash|collapse|crisis|freefall)|hyperinflation|capital\s+controls|emergency\s+imf\s+bailout|stock\s+market\s+crash|trading\s+halted|circuit\s+breaker\s+triggered|bond\s+market\s+crash|economic\s+collapse)\b",
+                re.IGNORECASE,
+            ),
+            re.compile(
+                r"\b(central\s+bank|currency|lender|major\s+bank|sovereign\s+debt|inflation)\b.*\b(collapses?|plunge[sd]?|default[sed]?|insolven\w*|bailout|emergency\s+intervention|freezes?\s+withdrawals?|run\s+on\s+deposits?)\b",
+                re.IGNORECASE,
+            ),
+            re.compile(
+                r"\b(withdrawals?\s+frozen|deposit\s+freeze|emergency\s+bailout|debt\s+restructuring\s+crisis|runs?\s+out\s+of\s+foreign\s+reserves?)\b",
+                re.IGNORECASE,
+            ),
+        ),
+    ),
+    (
+        "supply_chain_energy",
+        (
+            re.compile(
+                r"\b(shipping\s+disruption|port\s+blockade|canal\s+blockage|maritime\s+chokepoint|airspace\s+closed|airspace\s+closure|fuel\s+rationing|energy\s+crisis|gas\s+supply\s+cut|pipeline\s+shutdown|supply\s+chain\s+collapse|red\s+sea\s+shipping\s+attacks?)\b",
+                re.IGNORECASE,
+            ),
+            re.compile(
+                r"\b(suez\s+canal|panama\s+canal|strait\s+of\s+hormuz|bab\s+el-mandeb|red\s+sea|major\s+port|energy\s+supplies?)\b.*\b(blocked|halted|suspended|diverted|attacked|shortage|rationing|disrupted)\b",
+                re.IGNORECASE,
+            ),
+        ),
+    ),
+    (
+        "humanitarian_displacement",
+        (
+            re.compile(
+                r"\b(refugee\s+crisis|mass\s+displacement|humanitarian\s+crisis|humanitarian\s+emergency|hundreds\s+of\s+thousands\s+displaced|millions\s+displaced|border\s+closed\s+to\s+refugees|evacuation\s+corridor)\b",
+                re.IGNORECASE,
+            ),
+            re.compile(
+                r"\b(displaced|fleeing|refugees|evacuees)\b.*\b(surge|crisis|emergency|camps?\s+overwhelmed|thousands\s+flee|border\s+crisis|aid\s+cut\s+off)\b",
                 re.IGNORECASE,
             ),
         ),
@@ -466,11 +727,11 @@ _POSITIVE_CATEGORY_PATTERNS: tuple[tuple[str, tuple[re.Pattern[str], ...]], ...]
 )
 
 _RED_SEVERITY_PATTERN = re.compile(
-    r"\b(catastrophic|meltdown|mass\s+casualty|dozens\s+killed|hundreds\s+(?:killed|dead)|nationwide\s+blackout|level\s*7)\b",
+    r"\b(catastrophic|meltdown|mass\s+casualty|dozens\s+killed|hundreds\s+(?:killed|dead)|nationwide\s+blackout|level\s*7|pandemic\s+declared|pheic|famine\s+declared|declaration\s+of\s+war|full-scale\s+war|martial\s+law|sovereign\s+default|systemic\s+banking\s+crisis|bank\s+collapse|currency\s+collapse|millions\s+displaced)\b",
     re.IGNORECASE,
 )
 _YELLOW_SEVERITY_PATTERN = re.compile(
-    r"\b(minor|contained|localized|small\s+leak|precautionary|brief\s+outage)\b",
+    r"\b(minor|contained|localized|small\s+leak|precautionary|brief\s+outage|level\s*1|watch)\b",
     re.IGNORECASE,
 )
 
@@ -496,5 +757,26 @@ def classify_non_natural_article(title: str, summary: str) -> tuple[str, str] | 
     for subcategory, patterns in _POSITIVE_CATEGORY_PATTERNS:
         if any(pat.search(combined) for pat in patterns):
             return subcategory, _infer_non_natural_severity(combined)
+
+    return None
+
+
+def classify_crisis_article(title: str, summary: str) -> tuple[str, str, str] | None:
+    """Classify a news/report article into (domain, subcategory, severity) or None."""
+    combined = f"{title or ''} {summary or ''}".strip()
+    if not combined:
+        return None
+
+    for neg_pattern in _NEGATION_PATTERNS:
+        if neg_pattern.search(combined):
+            return None
+
+    for subcategory, patterns in _POSITIVE_CATEGORY_PATTERNS:
+        if any(pat.search(combined) for pat in patterns):
+            return "non_natural", subcategory, _infer_non_natural_severity(combined)
+
+    for subcategory, patterns in _NATURAL_CRISIS_PATTERNS:
+        if any(pat.search(combined) for pat in patterns):
+            return "natural", subcategory, _infer_non_natural_severity(combined)
 
     return None

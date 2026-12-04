@@ -944,3 +944,72 @@ def test_store_sorts_newest_published_at_first_within_severity_tier(tmp_path):
     brief_ids = [ev["id"] for ev in brief["json"]["top_hazards"]]
     assert brief_ids == ["ev_new", "ev_mid", "ev_old"]
     assert brief["markdown"].index("Fresh 2026 Earthquake") < brief["markdown"].index("Legacy 2002 EONET Volcano")
+
+
+def test_who_cdc_state_dept_and_financial_parsers():
+    from server.feeds import (
+        parse_cdc_travel_health_rss,
+        parse_state_dept_advisories_rss,
+        parse_who_don_json,
+    )
+
+    who = parse_who_don_json(
+        {
+            "value": [
+                {
+                    "Id": "1",
+                    "Title": "Influenza A(H5N1) - United States of America",
+                    "PublicationDate": "2026-12-03T10:00:00Z",
+                    "UrlName": "2026-DON629",
+                    "Overview": "Human avian influenza detection reported.",
+                },
+                {
+                    "Id": "2",
+                    "Title": "Arboviral diseases (chikungunya, dengue, Zika) - Global",
+                    "PublicationDate": "2026-12-03T16:00:00Z",
+                    "UrlName": "2026-DON631",
+                },
+            ]
+        }
+    )
+    assert len(who) == 2
+    assert who[0].subcategory == "epidemic_pandemic"
+    assert who[0].severity == "red"
+    assert who[0].siren_eligible is False
+    assert who[1].country == "Global"
+
+    cdc_xml = """<?xml version="1.0" encoding="utf-8"?>
+    <rss version="2.0"><channel>
+      <item>
+        <title>Level 2 - Yellow Fever in Venezuela</title>
+        <link>https://wwwnc.cdc.gov/travel/notices/level2/yellow-fever-venezuela</link>
+        <description>Practice enhanced precautions.</description>
+        <pubDate>Wed, 02 Dec 2026 05:00:00 GMT</pubDate>
+      </item>
+    </channel></rss>"""
+    cdc = parse_cdc_travel_health_rss(cdc_xml)
+    assert len(cdc) == 1
+    assert cdc[0].subcategory == "epidemic_pandemic"
+    assert cdc[0].severity == "orange"
+    assert cdc[0].siren_eligible is False
+
+    state_xml = """<?xml version="1.0" encoding="UTF-8"?>
+    <rss version="2.0"><channel>
+      <item>
+        <title>Sudan - Level 4: Do Not Travel</title>
+        <link>https://travel.state.gov/sudan</link>
+        <description>Do not travel due to civil war, armed conflict, and civil unrest.</description>
+        <pubDate>Tue, 01 Dec 2026 00:00:00 GMT</pubDate>
+      </item>
+      <item>
+        <title>Japan - Level 1: Exercise Normal Precautions</title>
+        <link>https://travel.state.gov/japan</link>
+        <description>Normal precautions.</description>
+      </item>
+    </channel></rss>"""
+    state = parse_state_dept_advisories_rss(state_xml)
+    assert len(state) == 1
+    assert state[0].subcategory == "civil_war"
+    assert state[0].severity == "red"
+    assert state[0].siren_eligible is False
+

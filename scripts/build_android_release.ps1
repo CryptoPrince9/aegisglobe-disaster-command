@@ -10,7 +10,7 @@ $AndroidDir = Join-Path $RepoRoot "android"
 $AssetsWwwDir = Join-Path $AndroidDir "app\src\main\assets\www"
 $MonetizationConfigPath = Join-Path $AssetsWwwDir "monetization-config.json"
 $StoreReleaseDir = Join-Path $RepoRoot "store-release"
-$FinalApkPath = Join-Path $StoreReleaseDir "AegisGlobe-v1.0.1-release.apk"
+$FinalApkPath = Join-Path $StoreReleaseDir "AegisGlobe-v1.1.0-release.apk"
 
 $SdkRoot = if ($env:ANDROID_HOME -and (Test-Path $env:ANDROID_HOME)) {
     $env:ANDROID_HOME

@@ -187,7 +187,7 @@ async function runDesktopSuite(browser, baseUrl) {
       subcatChips: document.querySelectorAll(".subcat-chip").length
     };
   });
-  assert.equal(countsCheck.subcatChips, 19, "All 19 subcategory toggles must render");
+  assert.equal(countsCheck.subcatChips, 28, "All 28 subcategory toggles must render");
   assert.equal(countsCheck.nat + countsCheck.nonNat, countsCheck.all, "Natural + Non-Natural must equal All");
   assert.ok(countsCheck.nat > 0 && countsCheck.nonNat > 0, "Both Natural and Non-Natural counts must be > 0");
 
@@ -331,7 +331,7 @@ async function runDesktopSuite(browser, baseUrl) {
     options: document.querySelectorAll("#checklist-category-select option").length,
     steps: document.querySelectorAll("#checklist-steps-list li").length
   }));
-  assert.equal(checklistCount.options, 19, "Checklists must include all 19 hazard categories");
+  assert.equal(checklistCount.options, 28, "Checklists must include all 28 hazard categories");
   assert.ok(checklistCount.steps >= 3, "Selected checklist must show actionable survival steps");
   await page.click("#checklists-modal .modal-close");
 

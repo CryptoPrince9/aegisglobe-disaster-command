@@ -31,7 +31,14 @@ public final class ProximityEvaluator {
     );
 
     private static final Set<String> BLOCKED_SIREN_SOURCES = Collections.unmodifiableSet(
-            new HashSet<>(Arrays.asList("news_rss", "cyber_advisory", "rss", "news"))
+            new HashSet<>(Arrays.asList(
+                    "news_rss",
+                    "cyber_advisory",
+                    "health_advisory",
+                    "security_advisory",
+                    "rss",
+                    "news"
+            ))
     );
 
     private ProximityEvaluator() {
