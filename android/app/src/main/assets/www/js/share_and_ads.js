@@ -290,7 +290,7 @@
     var isAndroid = global.AegisDataClient && global.AegisDataClient.isNativeAndroid();
     var host = global.location ? global.location.hostname : "";
     var proto = global.location ? global.location.protocol : "";
-    var isDesktopLocal = proto === "file:" || host === "127.0.0.1" || host === "localhost" || host === "";
+    var isDesktopLocal = proto === "file:" || host === "127.0.0.1" || host === "localhost" || host === "0.0.0.0" || host === "[::1]" || host === "";
 
     if (isAndroid || isDesktopLocal) {
       adSlotEl.hidden = true;
@@ -310,14 +310,22 @@
         adSlotEl.hidden = true;
         return;
       }
-      var iframeSrc = cfg.web_aads_iframe_src || (cfg.aads_unit_id ? ("https://ad.a-ads.com/" + encodeURIComponent(cfg.aads_unit_id) + "?size=320x50") : "");
+      var unitId = cfg.aads_unit_id ? String(cfg.aads_unit_id).trim() : "";
+      var iframeSrc = cfg.web_aads_iframe_src || (unitId ? ("https://ad.a-ads.com/" + encodeURIComponent(unitId) + "/?size=320x50") : "");
       if (!iframeSrc) {
         adSlotEl.hidden = true;
         return;
       }
       adSlotEl.hidden = false;
+      var existingFrame = adSlotEl.querySelector("iframe[data-aa]");
+      if (existingFrame && existingFrame.getAttribute("src") === iframeSrc) {
+        return;
+      }
       adSlotEl.innerHTML = "";
       var frame = document.createElement("iframe");
+      if (unitId) {
+        frame.setAttribute("data-aa", unitId);
+      }
       frame.src = iframeSrc;
       frame.width = "320";
       frame.height = "50";

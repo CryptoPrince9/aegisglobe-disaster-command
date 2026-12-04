@@ -227,21 +227,20 @@
         These public HTTP GET requests do not send your GPS coordinates, watchlist pins, or personal identifiers. Standard network transport metadata (such as your IP address and user agent) is handled under the respective public infrastructure providers&rsquo; policies.
       </p>
 
-      <h2>4. Free Tier Advertising Disclosure (Google AdMob / AADS)</h2>
+      <h2>4. Free Tier Contextual Footnote Banner (Zero Ad SDKs / Zero PII)</h2>
       <p>
-        The free mobile version of AegisGlobe may display a single, non-intrusive bottom footnote banner ad (<code>320&times;50</code>) when enabled via remote configuration (<code>monetization-config.json</code>), while keeping Desktop builds ad-free and hiding ad slots during active full-screen emergency alerts.
+        The free mobile and public web versions of AegisGlobe display a single, non-intrusive bottom footnote banner (<code>320&times;50</code>) when online, while keeping Desktop builds ad-free and hiding the footnote during active full-screen emergency alerts.
       </p>
       <ul>
-        <li><strong>Ad Providers:</strong> Depending on device capabilities (Google Play Services availability vs. Fire OS / non-GMS devices), the bottom footnote slot may use <strong>Google AdMob</strong> or <strong>AADS (Anonymous Ads)</strong>.</li>
-        <li><strong>No Sale of Personal Data:</strong> AegisGlobe itself sells zero personal data and collects no user profiles. If Google AdMob is active on a Play Services device, Google may process device advertising identifiers in accordance with Google&rsquo;s Privacy Policy and your device ad-personalization settings.</li>
-        <li><strong>Publisher Verification:</strong> Authorized seller declaration is published at <a href="./app-ads.txt"><code>app-ads.txt</code></a>.</li>
+        <li><strong>Zero Tracking SDKs &amp; Zero Advertising IDs:</strong> The Android application bundles <strong>no third-party ad network SDKs</strong> and does <strong>not</strong> request Android Advertising ID (<code>AD_ID</code>) or AdServices permissions.</li>
+        <li><strong>Contextual Footnote Provider (AADS):</strong> When online, the bottom footnote slot renders a cookie-free contextual banner via <strong>AADS (Anonymous Ads)</strong> configured through <code>monetization-config.json</code>, with third-party cookies disabled and graceful fallback to an offline public-safety status bar.</li>
+        <li><strong>No Sale of Personal Data:</strong> AegisGlobe sells zero personal data, builds no behavioral user profiles, and displays no ads outside the application.</li>
       </ul>
 
       <h2>5. Your Controls: Clearing Data &amp; Revoking Permissions</h2>
       <ul>
         <li><strong>Revoke Location or Notification Permissions:</strong> Open your device <em>Settings &rarr; Apps &rarr; AegisGlobe &rarr; Permissions</em> (or browser site permissions) at any time to disable location access or notifications.</li>
         <li><strong>Clear All Local Data:</strong> On Android, go to <em>Settings &rarr; Apps &rarr; AegisGlobe &rarr; Storage &amp; cache &rarr; Clear storage</em> to erase all local SQLite watchlist pins, acknowledgments, and cached hazards. On Web/Desktop, clear site data in your browser.</li>
-        <li><strong>Opt Out of Personalized Ads:</strong> Adjust advertising preferences in Android <em>Settings &rarr; Google &rarr; Ads</em> (or device privacy settings).</li>
       </ul>
 
       <h2>6. Children&rsquo;s Privacy</h2>

@@ -13,8 +13,8 @@ import android.os.Handler;
 import android.os.Looper;
 import android.util.TypedValue;
 import android.view.Gravity;
-import android.view.View;
 import android.view.ViewGroup;
+import android.webkit.CookieManager;
 import android.webkit.RenderProcessGoneDetail;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
@@ -25,15 +25,6 @@ import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
-
-import com.google.android.gms.ads.AdListener;
-import com.google.android.gms.ads.AdRequest;
-import com.google.android.gms.ads.AdSize;
-import com.google.android.gms.ads.AdView;
-import com.google.android.gms.ads.LoadAdError;
-import com.google.android.gms.ads.MobileAds;
-import com.google.android.gms.common.ConnectionResult;
-import com.google.android.gms.common.GoogleApiAvailability;
 
 import org.json.JSONObject;
 
@@ -48,8 +39,10 @@ import java.util.concurrent.Executors;
 import java.util.regex.Pattern;
 
 /**
- * Policy-compliant native bottom-anchored footnote ad & safety sponsor controller.
- * Never loads Google AdMob inside a WebView; guards Play Services & AdMob calls for Fire OS safety.
+ * Privacy-first, zero-SDK bottom-anchored footnote safety banner controller.
+ * Bundles zero third-party ad network libraries and requests zero Advertising IDs:
+ * displays a contextual, cookie-free 320x50 AADS footnote slot when online and configured,
+ * falling back seamlessly to the native AegisGlobe public safety sponsor bar offline.
  */
 public final class AdFooterController {
 
@@ -61,33 +54,24 @@ public final class AdFooterController {
 
     private static final int CONNECT_TIMEOUT_MS = 5000;
     private static final int READ_TIMEOUT_MS = 6000;
-    private static final Pattern ADMOB_UNIT_PATTERN =
-            Pattern.compile("^ca-app-pub-[0-9]{10,}/[0-9]{6,}$");
     private static final Pattern AADS_UNIT_PATTERN =
             Pattern.compile("^[A-Za-z0-9_-]{3,64}$");
 
     public enum AdMode {
-        ADMOB_BANNER,
         AADS_IFRAME,
         SPONSOR_BAR
     }
 
     public static final class MonetizationConfig {
-        public final boolean admobEnabled;
-        public final String admobBannerUnitId;
         public final String aadsUnitId;
         public final String remoteConfigUrl;
         public final boolean fromRemote;
 
         public MonetizationConfig(
-                boolean admobEnabled,
-                String admobBannerUnitId,
                 String aadsUnitId,
                 String remoteConfigUrl,
                 boolean fromRemote
         ) {
-            this.admobEnabled = admobEnabled;
-            this.admobBannerUnitId = admobBannerUnitId != null ? admobBannerUnitId.trim() : "";
             this.aadsUnitId = aadsUnitId != null ? aadsUnitId.trim() : "";
             this.remoteConfigUrl = (remoteConfigUrl != null && remoteConfigUrl.trim().startsWith("https://"))
                     ? remoteConfigUrl.trim()
@@ -102,7 +86,6 @@ public final class AdFooterController {
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
 
     private volatile boolean destroyed = false;
-    private View activeAdMobView;
     private WebView activeAadsWebView;
 
     public AdFooterController(Context context, FrameLayout container) {
@@ -132,8 +115,7 @@ public final class AdFooterController {
                     }
                 }
 
-                boolean playServicesOk = isPlayServicesAvailable(appContext);
-                final AdMode mode = resolveAdMode(effective, playServicesOk, online);
+                final AdMode mode = resolveAdMode(effective, online);
                 final MonetizationConfig finalCfg = effective;
                 final boolean finalOnline = online;
 
@@ -151,9 +133,6 @@ public final class AdFooterController {
     }
 
     public void onResume() {
-        if (activeAdMobView != null) {
-            AdMobBinder.resume(activeAdMobView);
-        }
         if (activeAadsWebView != null) {
             try {
                 activeAadsWebView.onResume();
@@ -163,9 +142,6 @@ public final class AdFooterController {
     }
 
     public void onPause() {
-        if (activeAdMobView != null) {
-            AdMobBinder.pause(activeAdMobView);
-        }
         if (activeAadsWebView != null) {
             try {
                 activeAadsWebView.onPause();
@@ -182,60 +158,12 @@ public final class AdFooterController {
     }
 
     private void applyAdMode(AdMode mode, MonetizationConfig cfg, boolean online) {
-        if (mode == AdMode.ADMOB_BANNER) {
-            boolean attached = attachNativeAdMob(cfg.admobBannerUnitId, new Runnable() {
-                @Override
-                public void run() {
-                    mainHandler.post(new Runnable() {
-                        @Override
-                        public void run() {
-                            if (destroyed) {
-                                return;
-                            }
-                            if (online && isValidAadsUnitId(cfg.aadsUnitId)) {
-                                if (!attachAadsSlot(cfg.aadsUnitId)) {
-                                    renderSponsorBar();
-                                }
-                            } else {
-                                renderSponsorBar();
-                            }
-                        }
-                    });
-                }
-            });
-            if (attached) {
-                return;
-            }
-        }
-
-        if (mode == AdMode.AADS_IFRAME || (online && isValidAadsUnitId(cfg.aadsUnitId))) {
+        if (mode == AdMode.AADS_IFRAME || (online && cfg != null && isValidAadsUnitId(cfg.aadsUnitId))) {
             if (attachAadsSlot(cfg.aadsUnitId)) {
                 return;
             }
         }
-
         renderSponsorBar();
-    }
-
-    private boolean attachNativeAdMob(String unitId, final Runnable onFailureFallback) {
-        clearActiveViews();
-        try {
-            View adView = AdMobBinder.createAndLoadBanner(appContext, unitId, onFailureFallback);
-            if (adView == null) {
-                return false;
-            }
-            FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT,
-                    Gravity.CENTER
-            );
-            container.setBackgroundColor(Color.parseColor("#070B12"));
-            container.addView(adView, lp);
-            activeAdMobView = adView;
-            return true;
-        } catch (Throwable ignored) {
-            return false;
-        }
     }
 
     private boolean attachAadsSlot(String aadsUnitId) {
@@ -254,8 +182,13 @@ public final class AdFooterController {
             settings.setAllowContentAccess(false);
             settings.setDomStorageEnabled(false);
             settings.setSupportZoom(false);
+            try {
+                CookieManager cm = CookieManager.getInstance();
+                cm.setAcceptThirdPartyCookies(wv, false);
+            } catch (Throwable ignored) {
+            }
 
-            final String slotUrl = "https://ad.a-ads.com/" + Uri.encode(aadsUnitId) + "?size=320x50";
+            final String slotUrl = buildAadsSlotUrl(aadsUnitId);
             wv.setWebViewClient(new WebViewClient() {
                 @Override
                 public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
@@ -312,6 +245,10 @@ public final class AdFooterController {
         }
     }
 
+    public static String buildAadsSlotUrl(String aadsUnitId) {
+        return "https://ad.a-ads.com/" + aadsUnitId.trim() + "/?size=320x50";
+    }
+
     private void fallbackToSponsorBar() {
         mainHandler.post(new Runnable() {
             @Override
@@ -326,44 +263,37 @@ public final class AdFooterController {
     private void renderSponsorBar() {
         clearActiveViews();
         Context ctx = container.getContext();
-        container.setBackgroundColor(Color.parseColor("#0D1524"));
+        LinearLayout bar = new LinearLayout(ctx);
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+        bar.setGravity(Gravity.CENTER);
+        bar.setBackgroundColor(Color.parseColor("#0B1320"));
+        bar.setPadding(dp(12), dp(6), dp(12), dp(6));
 
-        View topDivider = new View(ctx);
-        topDivider.setBackgroundColor(Color.parseColor("#1E293B"));
-        container.addView(topDivider, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, dp(1)), Gravity.TOP));
-
-        LinearLayout row = new LinearLayout(ctx);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setGravity(Gravity.CENTER);
-        row.setPadding(dp(12), dp(4), dp(12), dp(4));
-
-        TextView dot = new TextView(ctx);
-        dot.setText("\u25cf");
-        dot.setTextColor(Color.parseColor("#22D3EE"));
-        dot.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9);
-        LinearLayout.LayoutParams dotLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        dotLp.rightMargin = dp(8);
-        row.addView(dot, dotLp);
+        TextView badge = new TextView(ctx);
+        badge.setText("GUARD");
+        badge.setTextColor(Color.parseColor("#07131B"));
+        badge.setBackgroundColor(Color.parseColor("#22D3EE"));
+        badge.setTypeface(Typeface.DEFAULT_BOLD);
+        badge.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
+        badge.setPadding(dp(6), dp(2), dp(6), dp(2));
 
         TextView label = new TextView(ctx);
-        label.setText(SPONSOR_BAR_TEXT);
-        label.setTextColor(Color.parseColor("#94A3B8"));
+        label.setText("  " + SPONSOR_BAR_TEXT);
+        label.setTextColor(Color.parseColor("#C6D4E6"));
         label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-        label.setTypeface(Typeface.SANS_SERIF, Typeface.BOLD);
         label.setSingleLine(true);
-        row.addView(label);
 
-        container.addView(row, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.CENTER));
+        bar.addView(badge);
+        bar.addView(label);
+
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+        );
+        container.addView(bar, lp);
     }
 
     private void clearActiveViews() {
-        if (activeAdMobView != null) {
-            AdMobBinder.destroy(activeAdMobView);
-            activeAdMobView = null;
-        }
         if (activeAadsWebView != null) {
             try {
                 activeAadsWebView.stopLoading();
@@ -389,68 +319,32 @@ public final class AdFooterController {
             }
         } catch (Exception ignored) {
         }
-        return new MonetizationConfig(false, "", "", DEFAULT_REMOTE_CONFIG_URL, false);
+        return new MonetizationConfig("", DEFAULT_REMOTE_CONFIG_URL, false);
     }
 
-    public static MonetizationConfig parseConfig(String json, boolean fromRemote) {
-        if (json == null || json.trim().isEmpty()) {
-            return new MonetizationConfig(false, "", "", DEFAULT_REMOTE_CONFIG_URL, fromRemote);
+    public static MonetizationConfig parseConfig(String jsonText, boolean fromRemote) {
+        if (jsonText == null || jsonText.trim().isEmpty()) {
+            return new MonetizationConfig("", DEFAULT_REMOTE_CONFIG_URL, fromRemote);
         }
         try {
-            JSONObject obj = new JSONObject(json);
-            boolean admobEnabled = obj.optBoolean("admob_enabled", false);
-            String admobBannerId = obj.optString("admob_banner_unit_id", "");
-            String aadsUnitId = obj.optString("aads_unit_id", "");
+            JSONObject obj = new JSONObject(jsonText);
+            String aadsUnit = obj.optString("aads_unit_id", "");
             String remoteUrl = obj.optString("remote_config_url", DEFAULT_REMOTE_CONFIG_URL);
-            return new MonetizationConfig(admobEnabled, admobBannerId, aadsUnitId, remoteUrl, fromRemote);
+            return new MonetizationConfig(aadsUnit, remoteUrl, fromRemote);
         } catch (Exception ignored) {
-            return null;
+            return new MonetizationConfig("", DEFAULT_REMOTE_CONFIG_URL, fromRemote);
         }
     }
 
-    public static AdMode resolveAdMode(
-            MonetizationConfig cfg,
-            boolean playServicesAvailable,
-            boolean isOnline
-    ) {
-        if (cfg != null
-                && cfg.fromRemote
-                && cfg.admobEnabled
-                && playServicesAvailable
-                && isValidAdMobBannerUnitId(cfg.admobBannerUnitId)) {
-            return AdMode.ADMOB_BANNER;
-        }
+    public static AdMode resolveAdMode(MonetizationConfig cfg, boolean isOnline) {
         if (cfg != null && isOnline && isValidAadsUnitId(cfg.aadsUnitId)) {
             return AdMode.AADS_IFRAME;
         }
         return AdMode.SPONSOR_BAR;
     }
 
-    public static boolean isValidAdMobBannerUnitId(String unitId) {
-        if (unitId == null) {
-            return false;
-        }
-        String trimmed = unitId.trim();
-        if (!ADMOB_UNIT_PATTERN.matcher(trimmed).matches()) {
-            return false;
-        }
-        return !trimmed.contains("0000000000");
-    }
-
     public static boolean isValidAadsUnitId(String unitId) {
         return unitId != null && AADS_UNIT_PATTERN.matcher(unitId.trim()).matches();
-    }
-
-    public static boolean isPlayServicesAvailable(Context context) {
-        if (context == null) {
-            return false;
-        }
-        try {
-            return GoogleApiAvailability.getInstance().isGooglePlayServicesAvailable(context)
-                    == ConnectionResult.SUCCESS;
-        } catch (Throwable ignored) {
-            return false;
-        }
     }
 
     public static boolean isNetworkAvailable(Context context) {
@@ -520,63 +414,5 @@ public final class AdFooterController {
     private int dp(int value) {
         return Math.round(TypedValue.applyDimension(
                 TypedValue.COMPLEX_UNIT_DIP, value, container.getResources().getDisplayMetrics()));
-    }
-
-    /**
-     * Isolated AdMob binder so Fire OS devices never touch GMS Ads classes unless Play Services is SUCCESS.
-     */
-    private static final class AdMobBinder {
-        private static boolean initialized = false;
-
-        static View createAndLoadBanner(
-                Context appContext,
-                String unitId,
-                final Runnable onFailureFallback
-        ) {
-            if (!initialized) {
-                MobileAds.initialize(appContext);
-                initialized = true;
-            }
-            AdView adView = new AdView(appContext);
-            adView.setAdSize(AdSize.BANNER);
-            adView.setAdUnitId(unitId);
-            adView.setAdListener(new AdListener() {
-                @Override
-                public void onAdFailedToLoad(LoadAdError error) {
-                    if (onFailureFallback != null) {
-                        onFailureFallback.run();
-                    }
-                }
-            });
-            adView.loadAd(new AdRequest.Builder().build());
-            return adView;
-        }
-
-        static void resume(View view) {
-            try {
-                if (view instanceof AdView) {
-                    ((AdView) view).resume();
-                }
-            } catch (Throwable ignored) {
-            }
-        }
-
-        static void pause(View view) {
-            try {
-                if (view instanceof AdView) {
-                    ((AdView) view).pause();
-                }
-            } catch (Throwable ignored) {
-            }
-        }
-
-        static void destroy(View view) {
-            try {
-                if (view instanceof AdView) {
-                    ((AdView) view).destroy();
-                }
-            } catch (Throwable ignored) {
-            }
-        }
     }
 }

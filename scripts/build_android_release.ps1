@@ -10,11 +10,18 @@ $AndroidDir = Join-Path $RepoRoot "android"
 $AssetsWwwDir = Join-Path $AndroidDir "app\src\main\assets\www"
 $MonetizationConfigPath = Join-Path $AssetsWwwDir "monetization-config.json"
 $StoreReleaseDir = Join-Path $RepoRoot "store-release"
-$FinalApkPath = Join-Path $StoreReleaseDir "AegisGlobe-v1.0.0-release.apk"
+$FinalApkPath = Join-Path $StoreReleaseDir "AegisGlobe-v1.0.1-release.apk"
 
-$BuildToolsDir = "D:\Android\Sdk\build-tools\34.0.0"
+$SdkRoot = if ($env:ANDROID_HOME -and (Test-Path $env:ANDROID_HOME)) {
+    $env:ANDROID_HOME
+} elseif ($env:ANDROID_SDK_ROOT -and (Test-Path $env:ANDROID_SDK_ROOT)) {
+    $env:ANDROID_SDK_ROOT
+} else {
+    "D:\Android\Sdk"
+}
+$BuildToolsDir = Join-Path $SdkRoot "build-tools\34.0.0"
 if (-not (Test-Path $BuildToolsDir)) {
-    $BuildToolsParent = "D:\Android\Sdk\build-tools"
+    $BuildToolsParent = Join-Path $SdkRoot "build-tools"
     if (Test-Path $BuildToolsParent) {
         $Latest = Get-ChildItem $BuildToolsParent -Directory | Sort-Object Name -Descending | Select-Object -First 1
         if ($Latest) { $BuildToolsDir = $Latest.FullName }
@@ -165,6 +172,12 @@ if ($LASTEXITCODE -ne 0) {
     throw "aapt2 dump badging failed with exit code $LASTEXITCODE"
 }
 $BadgingOutput | Select-String -Pattern "^(package:|sdkVersion:|targetSdkVersion:|application-label:|launchable-activity:|  uses-feature)" | ForEach-Object { Write-Host $_.Line }
+
+$PermsOutput = & $Aapt2Exe dump permissions $FinalApkPath
+$BlockedPerms = $PermsOutput | Select-String -Pattern "AD_ID|ACCESS_ADSERVICES|play-services-ads"
+if ($BlockedPerms) {
+    throw "Forbidden ad-tracking permission found in APK: $($BlockedPerms -join ', ')"
+}
 
 $ApkInfo = Get-Item $FinalApkPath
 $SizeMb = [Math]::Round($ApkInfo.Length / 1MB, 2)

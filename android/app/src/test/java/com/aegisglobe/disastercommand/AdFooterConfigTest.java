@@ -16,69 +16,50 @@ import org.junit.Test;
 public class AdFooterConfigTest {
 
     @Test
-    public void dayOneBundledConfigFallsBackToSponsorBarEvenWithPlayServices() {
-        String dayOneJson = "{"
-                + "\"admob_enabled\": false,"
-                + "\"admob_banner_unit_id\": \"\","
+    public void emptyConfigFallsBackToSponsorBarOnlineAndOffline() {
+        String emptyJson = "{"
                 + "\"aads_unit_id\": \"\","
                 + "\"remote_config_url\": \"https://cryptoprince9.github.io/aegisglobe-disaster-command/monetization-config.json\""
                 + "}";
-        MonetizationConfig cfg = AdFooterController.parseConfig(dayOneJson, false);
-        assertFalse(cfg.admobEnabled);
-        assertEquals(AdMode.SPONSOR_BAR, AdFooterController.resolveAdMode(cfg, true, true));
-        assertEquals(AdMode.SPONSOR_BAR, AdFooterController.resolveAdMode(cfg, false, false));
+        MonetizationConfig cfg = AdFooterController.parseConfig(emptyJson, false);
+        assertEquals(AdMode.SPONSOR_BAR, AdFooterController.resolveAdMode(cfg, true));
+        assertEquals(AdMode.SPONSOR_BAR, AdFooterController.resolveAdMode(cfg, false));
     }
 
     @Test
-    public void fireOsWithoutPlayServicesNeverSelectsAdMob() {
+    public void validAadsUnitSelectsContextualIframeOnlineAndSponsorBarOffline() {
         String remoteJson = "{"
-                + "\"admob_enabled\": true,"
-                + "\"admob_banner_unit_id\": \"ca-app-pub-7832810596709340/1234567890\","
-                + "\"aads_unit_id\": \"2345678\""
+                + "\"aads_unit_id\": \"2463487\","
+                + "\"remote_config_url\": \"https://cryptoprince9.github.io/aegisglobe-disaster-command/monetization-config.json\""
                 + "}";
         MonetizationConfig cfg = AdFooterController.parseConfig(remoteJson, true);
-        assertEquals(AdMode.AADS_IFRAME, AdFooterController.resolveAdMode(cfg, false, true));
-        assertEquals(AdMode.SPONSOR_BAR, AdFooterController.resolveAdMode(cfg, false, false));
+        assertEquals(AdMode.AADS_IFRAME, AdFooterController.resolveAdMode(cfg, true));
+        assertEquals(AdMode.SPONSOR_BAR, AdFooterController.resolveAdMode(cfg, false));
+        assertEquals("https://ad.a-ads.com/2463487/?size=320x50", AdFooterController.buildAadsSlotUrl(cfg.aadsUnitId));
     }
 
     @Test
-    public void remoteAdMobEnabledWithPlayServicesAndValidUnitIdSelectsAdMobBanner() {
-        String remoteJson = "{"
-                + "\"admob_enabled\": true,"
-                + "\"admob_banner_unit_id\": \"ca-app-pub-7832810596709340/1234567890\","
-                + "\"aads_unit_id\": \"2345678\""
-                + "}";
-        MonetizationConfig cfg = AdFooterController.parseConfig(remoteJson, true);
-        assertEquals(AdMode.ADMOB_BANNER, AdFooterController.resolveAdMode(cfg, true, true));
-    }
-
-    @Test
-    public void localBundledConfigCannotEnableAdMobWithoutRemoteConfirmation() {
-        String localJson = "{"
-                + "\"admob_enabled\": true,"
-                + "\"admob_banner_unit_id\": \"ca-app-pub-7832810596709340/1234567890\","
-                + "\"aads_unit_id\": \"\""
-                + "}";
-        MonetizationConfig cfg = AdFooterController.parseConfig(localJson, false);
-        assertEquals(AdMode.SPONSOR_BAR, AdFooterController.resolveAdMode(cfg, true, true));
-    }
-
-    @Test
-    public void placeholderAndMalformedUnitIdsAreRejected() {
-        assertFalse(AdFooterController.isValidAdMobBannerUnitId(null));
-        assertFalse(AdFooterController.isValidAdMobBannerUnitId(""));
-        assertFalse(AdFooterController.isValidAdMobBannerUnitId("ca-app-pub-XXXX/YYYY"));
-        assertFalse(AdFooterController.isValidAdMobBannerUnitId("ca-app-pub-0000000000000000/0000000000"));
-        assertFalse(AdFooterController.isValidAdMobBannerUnitId("placeholder-id"));
-        assertTrue(AdFooterController.isValidAdMobBannerUnitId("ca-app-pub-7832810596709340/1234567890"));
-
+    public void malformedAadsUnitIdsAreRejected() {
+        assertFalse(AdFooterController.isValidAadsUnitId(null));
         assertFalse(AdFooterController.isValidAadsUnitId(""));
+        assertFalse(AdFooterController.isValidAadsUnitId("12"));
         assertFalse(AdFooterController.isValidAadsUnitId("../evil"));
-        assertTrue(AdFooterController.isValidAadsUnitId("2345678"));
+        assertFalse(AdFooterController.isValidAadsUnitId("2463487?x=1"));
+        assertTrue(AdFooterController.isValidAadsUnitId("2463487"));
     }
 
     @Test
-    public void bundledMonetizationConfigAssetDefaultsSafeOnDayOne() throws Exception {
+    public void invalidRemoteConfigUrlFallsBackToDefaultHttpsUrl() {
+        String badUrlJson = "{"
+                + "\"aads_unit_id\": \"2463487\","
+                + "\"remote_config_url\": \"http://insecure.example.com/config.json\""
+                + "}";
+        MonetizationConfig cfg = AdFooterController.parseConfig(badUrlJson, false);
+        assertEquals(AdFooterController.DEFAULT_REMOTE_CONFIG_URL, cfg.remoteConfigUrl);
+    }
+
+    @Test
+    public void bundledMonetizationConfigAssetUsesPrivacyFirstAadsAndFallsBackOffline() throws Exception {
         File assetFile = new File("src/main/assets/www/monetization-config.json");
         if (!assetFile.exists()) {
             assetFile = new File("app/src/main/assets/www/monetization-config.json");
@@ -86,12 +67,9 @@ public class AdFooterConfigTest {
         assertTrue("Expected bundled monetization-config.json asset", assetFile.exists());
         String raw = new String(Files.readAllBytes(assetFile.toPath()), StandardCharsets.UTF_8);
         MonetizationConfig cfg = AdFooterController.parseConfig(raw, false);
-        assertFalse(cfg.admobEnabled);
-        assertTrue(AdFooterController.isValidAdMobBannerUnitId(cfg.admobBannerUnitId));
         assertTrue(AdFooterController.isValidAadsUnitId(cfg.aadsUnitId));
         assertTrue(cfg.remoteConfigUrl.startsWith("https://"));
-        assertEquals(AdMode.AADS_IFRAME, AdFooterController.resolveAdMode(cfg, true, true));
-        assertEquals(AdMode.AADS_IFRAME, AdFooterController.resolveAdMode(cfg, false, true));
-        assertEquals(AdMode.SPONSOR_BAR, AdFooterController.resolveAdMode(cfg, true, false));
+        assertEquals(AdMode.AADS_IFRAME, AdFooterController.resolveAdMode(cfg, true));
+        assertEquals(AdMode.SPONSOR_BAR, AdFooterController.resolveAdMode(cfg, false));
     }
 }
