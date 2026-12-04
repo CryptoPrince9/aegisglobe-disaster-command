@@ -400,7 +400,6 @@ public class HazardDatabaseHelper extends SQLiteOpenHelper {
     ) {
         SQLiteDatabase db = getWritableDatabase();
         ContentValues cv = new ContentValues();
-        cv.put("id", 1);
         cv.put("armed", armed ? 1 : 0);
         cv.put("radius_km", (Double.isFinite(radiusKm) && radiusKm > 0.0) ? radiusKm : 100.0);
         cv.put("min_severity", (minSeverity != null && !minSeverity.trim().isEmpty())
@@ -408,7 +407,13 @@ public class HazardDatabaseHelper extends SQLiteOpenHelper {
                 : "orange");
         cv.put("dnd_override", dndOverride ? 1 : 0);
         cv.put("siren_for_watchlist", sirenForWatchlist ? 1 : 0);
-        db.insertWithOnConflict(TABLE_SETTINGS, null, cv, SQLiteDatabase.CONFLICT_REPLACE);
+        int updated = db.update(TABLE_SETTINGS, cv, "id = 1", null);
+        if (updated == 0) {
+            ContentValues initCv = new ContentValues(cv);
+            initCv.put("id", 1);
+            initCv.put("last_synced_at", "");
+            db.insertWithOnConflict(TABLE_SETTINGS, null, initCv, SQLiteDatabase.CONFLICT_IGNORE);
+        }
     }
 
     public synchronized GuardSettings getGuardSettings() {

@@ -25,6 +25,7 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
+import androidx.activity.OnBackPressedCallback;
 import androidx.appcompat.app.AppCompatActivity;
 
 import com.aegisglobe.disastercommand.ProximityEvaluator.HazardRecord;
@@ -81,6 +82,13 @@ public class AlertActivity extends AppCompatActivity {
         populateFromIntent(getIntent());
         startSirenAudio();
         startSosVibration();
+
+        getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
+            @Override
+            public void handleOnBackPressed() {
+                acknowledgeAndDismiss();
+            }
+        });
     }
 
     @Override
@@ -415,7 +423,7 @@ public class AlertActivity extends AppCompatActivity {
         }
     }
 
-    private void acknowledgeAndDismiss() {
+    private void stopAndAcknowledge() {
         if (!isTestAlert && !eventId.isEmpty()) {
             try {
                 HazardDatabaseHelper.getInstance(this).markAlerted(eventId);
@@ -424,18 +432,15 @@ public class AlertActivity extends AppCompatActivity {
         }
         stopSirenAudio();
         stopSosVibration();
+    }
+
+    private void acknowledgeAndDismiss() {
+        stopAndAcknowledge();
         finish();
     }
 
     private void openSurvivalChecklist() {
-        if (!isTestAlert && !eventId.isEmpty()) {
-            try {
-                HazardDatabaseHelper.getInstance(this).markAlerted(eventId);
-            } catch (Exception ignored) {
-            }
-        }
-        stopSirenAudio();
-        stopSosVibration();
+        stopAndAcknowledge();
 
         Intent launch = getPackageManager().getLaunchIntentForPackage(getPackageName());
         if (launch != null) {
