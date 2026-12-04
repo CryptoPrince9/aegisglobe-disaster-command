@@ -1,0 +1,544 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#070B12" />
+  <title>AegisGlobe — Global Disasters Command Center</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 28 28'%3E%3Ccircle cx='14' cy='14' r='12' fill='%23070B12' stroke='%2322D3EE' stroke-width='2'/%3E%3Ccircle cx='19' cy='9.5' r='3' fill='%23EF4444'/%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="css/styles.css" />
+</head>
+<body class="mode-citizen">
+  <div id="app-shell">
+    <!-- Top Tactical Command Bar -->
+    <header id="top-command-bar" role="banner">
+      <div class="brand-cluster">
+        <div class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 28 28" width="24" height="24" fill="none">
+            <circle cx="14" cy="14" r="11" stroke="#22D3EE" stroke-width="1.8" />
+            <ellipse cx="14" cy="14" rx="5.5" ry="11" stroke="#38BDF8" stroke-width="1.2" opacity="0.7" />
+            <line x1="3" y1="14" x2="25" y2="14" stroke="#38BDF8" stroke-width="1.2" opacity="0.7" />
+            <circle cx="19" cy="9.5" r="2.6" fill="#EF4444" />
+          </svg>
+        </div>
+        <div class="brand-text">
+          <span class="brand-title">AEGISGLOBE</span>
+          <span class="brand-meta">
+            <span id="sync-status-dot" class="status-dot status-live" aria-hidden="true"></span>
+            <span id="header-hazard-count" class="tabular">0</span> active
+            <span class="sep">·</span>
+            <span id="header-sync-time" class="tabular">Syncing...</span>
+          </span>
+        </div>
+      </div>
+
+      <nav class="mode-switcher" role="tablist" aria-label="Operational Mode">
+        <button id="mode-citizen-btn" class="mode-tab is-active" role="tab" aria-selected="true" data-mode="citizen" type="button">
+          Citizen Guard
+        </button>
+        <button id="mode-consultant-btn" class="mode-tab" role="tab" aria-selected="false" data-mode="consultant" type="button">
+          Consultant Command
+        </button>
+      </nav>
+
+      <div class="header-actions">
+        <button id="header-gps-pill" class="gps-pill status-standby" type="button" title="GPS Proximity Guard Status">
+          <span class="pill-dot"></span>
+          <span id="header-gps-label">STANDBY</span>
+        </button>
+        <button id="btn-sync-now" class="icon-text-btn" type="button" title="Refresh disaster feeds">
+          <span class="btn-label">Sync</span>
+        </button>
+        <button id="btn-open-feeds" class="icon-text-btn" type="button" title="Inspect feed telemetry">
+          <span class="btn-label">Feeds</span>
+          <span id="header-feeds-badge" class="mini-badge tabular">0/0</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Main Spatial Workspace -->
+    <main id="command-stage">
+      <!-- Interactive 3D Globe / 2D Fallback Stage -->
+      <section id="globe-stage" aria-label="Global Disaster Map">
+        <div id="globe-container"></div>
+
+        <!-- Floating Globe Controls -->
+        <div id="globe-controls" aria-label="Globe Viewport Controls">
+          <div class="control-stack">
+            <button id="btn-zoom-in" class="globe-ctrl-btn" type="button" aria-label="Zoom In" title="Zoom In">+</button>
+            <button id="btn-zoom-out" class="globe-ctrl-btn" type="button" aria-label="Zoom Out" title="Zoom Out">−</button>
+            <button id="btn-zoom-reset" class="globe-ctrl-btn" type="button" aria-label="Reset Global View" title="Reset Global View">⌂</button>
+            <button id="btn-toggle-renderer" class="globe-ctrl-btn globe-mode-btn" type="button" aria-label="Toggle 3D or 2D View" title="Toggle 3D WebGL / 2D Map">3D</button>
+          </div>
+        </div>
+
+        <!-- Floating Compact Telemetry Legend -->
+        <div id="globe-legend" aria-label="Map Legend">
+          <span class="legend-item"><span class="shape-circle natural-dot"></span>Natural</span>
+          <span class="legend-item"><span class="shape-diamond non-natural-dot"></span>Non-Natural</span>
+          <span class="legend-sep">·</span>
+          <span class="legend-item"><span class="sev-dot sev-red"></span>Red</span>
+          <span class="legend-item"><span class="sev-dot sev-orange"></span>Orange</span>
+          <span class="legend-item"><span class="sev-dot sev-yellow"></span>Yellow</span>
+          <span class="legend-item"><span class="sev-dot sev-green"></span>Green</span>
+          <span class="legend-sep">·</span>
+          <span id="globe-zoom-readout" class="tabular">INIT</span>
+        </div>
+      </section>
+
+      <!-- Left Tactical Panel (Desktop Docked / Mobile Bottom Sheet) -->
+      <aside id="tactical-drawer" class="drawer-collapsed-mobile" aria-label="Operations Panel">
+        <button id="mobile-sheet-toggle" class="mobile-sheet-handle" type="button" aria-expanded="false">
+          <span class="handle-bar" aria-hidden="true"></span>
+          <span class="handle-title" id="mobile-sheet-summary">Guard &amp; Hazards</span>
+          <span class="handle-chevron" id="mobile-sheet-chevron">Expand ▲</span>
+        </button>
+
+        <div class="drawer-scroll">
+          <!-- CITIZEN GUARD MODE PANEL -->
+          <section id="citizen-panel" class="mode-panel" aria-label="Citizen Guard Controls">
+            <div id="citizen-safety-banner" class="safety-banner state-standby" role="status" aria-live="polite">
+              <div class="banner-top">
+                <span class="banner-badge" id="citizen-status-badge">STANDBY</span>
+                <span class="banner-coords tabular" id="citizen-coords-readout">GPS Not Active</span>
+              </div>
+              <p class="banner-headline" id="citizen-status-headline">Arm Guard or enable GPS to monitor your local perimeter.</p>
+              <p class="banner-sub" id="citizen-status-sub">Authoritative official feeds only trigger automatic sirens.</p>
+              <div class="banner-quick-actions" id="citizen-alert-actions" hidden>
+                <button id="btn-fly-nearest" class="btn btn-sm btn-danger" type="button">Fly to Nearest</button>
+                <button id="btn-nearest-checklist" class="btn btn-sm btn-secondary" type="button">Checklist</button>
+              </div>
+            </div>
+
+            <div class="panel-card">
+              <div class="card-header">
+                <h2>Proximity Guard</h2>
+                <span id="guard-armed-tag" class="tag tag-muted">DISARMED</span>
+              </div>
+
+              <div class="guard-primary-row">
+                <button id="btn-toggle-guard" class="btn btn-primary btn-block" type="button">Arm GPS Guard</button>
+                <button id="btn-use-gps" class="btn btn-secondary" type="button" title="Acquire live device location">Use GPS</button>
+              </div>
+
+              <div class="field-group">
+                <label class="field-label">Alert Radius</label>
+                <div id="citizen-radius-group" class="pill-group" role="group" aria-label="Guard Alert Radius">
+                  <button class="pill-btn" data-radius="25" type="button">25 km</button>
+                  <button class="pill-btn" data-radius="50" type="button">50 km</button>
+                  <button class="pill-btn is-selected" data-radius="100" type="button">100 km</button>
+                  <button class="pill-btn" data-radius="250" type="button">250 km</button>
+                  <button class="pill-btn" data-radius="500" type="button">500 km</button>
+                </div>
+              </div>
+
+              <div class="field-row">
+                <div class="field-group">
+                  <label class="field-label" for="citizen-min-severity">Siren Threshold</label>
+                  <select id="citizen-min-severity" class="input-control">
+                    <option value="orange">Orange &amp; Red (Recommended)</option>
+                    <option value="red">Red Emergency Only</option>
+                    <option value="all">All Severities</option>
+                  </select>
+                </div>
+              </div>
+
+              <div class="toggle-stack">
+                <label class="check-row">
+                  <input id="chk-siren-watchlist" type="checkbox" />
+                  <span>Sound siren for Saved Family Watchlist</span>
+                </label>
+                <label class="check-row">
+                  <input id="chk-dnd-override" type="checkbox" />
+                  <span>Override Do Not Disturb for Red alerts</span>
+                </label>
+              </div>
+
+              <div class="siren-test-row">
+                <button id="btn-test-siren" class="btn btn-danger btn-block" type="button">
+                  Test Siren &amp; Full-Screen Alert
+                </button>
+                <button id="btn-native-notif-settings" class="btn btn-secondary btn-block" type="button" hidden>
+                  Android Alert &amp; DND Permissions
+                </button>
+              </div>
+            </div>
+
+            <!-- Saved Family Locations Watchlist -->
+            <div class="panel-card" id="watchlist-section">
+              <div class="card-header">
+                <h2>Family Locations Watchlist</h2>
+                <span id="watchlist-count-badge" class="tag tabular">0</span>
+              </div>
+
+              <div class="inline-add-row">
+                <select id="watchlist-preset-select" class="input-control" aria-label="City Preset for Watchlist"></select>
+                <button id="btn-add-preset-pin" class="btn btn-secondary" type="button">+ Pin</button>
+              </div>
+
+              <details class="custom-pin-details">
+                <summary>Add custom coordinate pin</summary>
+                <div class="custom-pin-grid">
+                  <input id="pin-name-input" class="input-control" type="text" placeholder="Label (e.g. Parents Home)" />
+                  <input id="pin-lat-input" class="input-control tabular" type="number" step="0.0001" placeholder="Lat" />
+                  <input id="pin-lon-input" class="input-control tabular" type="number" step="0.0001" placeholder="Lon" />
+                  <select id="pin-radius-select" class="input-control" aria-label="Watchlist Pin Radius">
+                    <option value="50">50 km</option>
+                    <option value="100" selected>100 km</option>
+                    <option value="250">250 km</option>
+                  </select>
+                  <button id="btn-add-custom-pin" class="btn btn-primary btn-sm" type="button">Save Pin</button>
+                </div>
+              </details>
+
+              <div id="watchlist-cards" class="watchlist-list"></div>
+            </div>
+
+            <!-- Quick SOS & Checklists -->
+            <div class="panel-card">
+              <div class="card-header">
+                <h2>SOS Share &amp; Preparedness</h2>
+              </div>
+              <div class="share-btn-grid">
+                <button id="btn-citizen-whatsapp" class="btn btn-whatsapp" type="button">WhatsApp SOS</button>
+                <button id="btn-citizen-telegram" class="btn btn-telegram" type="button">Telegram SOS</button>
+                <button id="btn-citizen-safe-share" class="btn btn-secondary" type="button">Share "I'm Safe"</button>
+                <button id="btn-open-checklists" class="btn btn-secondary" type="button">Survival Checklists</button>
+              </div>
+            </div>
+
+            <!-- Citizen Priority Feed -->
+            <div class="panel-card">
+              <div class="card-header">
+                <h2>Nearby &amp; Priority Alerts</h2>
+                <span id="citizen-feed-count" class="tag tabular">0</span>
+              </div>
+              <div id="citizen-incident-list" class="incident-list"></div>
+            </div>
+          </section>
+
+          <!-- CONSULTANT COMMAND MODE PANEL -->
+          <section id="consultant-panel" class="mode-panel" aria-label="Consultant Command Controls" hidden>
+            <!-- Domain Matrix -->
+            <div class="panel-card">
+              <div class="card-header">
+                <h2>Operational Domain</h2>
+                <button id="btn-consultant-reset" class="link-btn" type="button">Reset All</button>
+              </div>
+
+              <div id="domain-filter-group" class="domain-tabs" role="group" aria-label="Hazard Domain Filter">
+                <button id="domain-all-btn" class="domain-btn is-selected" data-domain="all" type="button">
+                  <span>All</span>
+                  <strong id="count-domain-all" class="tabular">0</strong>
+                </button>
+                <button id="domain-natural-btn" class="domain-btn domain-natural" data-domain="natural" type="button">
+                  <span>Natural</span>
+                  <strong id="count-domain-natural" class="tabular">0</strong>
+                </button>
+                <button id="domain-non-natural-btn" class="domain-btn domain-non-natural" data-domain="non_natural" type="button">
+                  <span>Non-Natural</span>
+                  <strong id="count-domain-non-natural" class="tabular">0</strong>
+                </button>
+              </div>
+
+              <div class="search-row">
+                <input id="consultant-search-input" class="input-control" type="search" placeholder="Search city, country, GLIDE, title..." aria-label="Search hazards" />
+                <button id="btn-clear-search" class="btn btn-secondary btn-sm" type="button" title="Clear search">Clear</button>
+              </div>
+
+              <div class="field-group">
+                <label class="field-label">Time Window</label>
+                <div id="window-filter-group" class="pill-group" role="group" aria-label="Time Window">
+                  <button class="pill-btn" data-hours="6" type="button">6h</button>
+                  <button class="pill-btn" data-hours="24" type="button">24h</button>
+                  <button class="pill-btn" data-hours="168" type="button">7d</button>
+                  <button class="pill-btn" data-hours="720" type="button">30d</button>
+                  <button class="pill-btn is-selected" data-hours="0" type="button">All</button>
+                </div>
+              </div>
+
+              <div class="field-group">
+                <label class="field-label">Severity Triage</label>
+                <div id="severity-filter-group" class="pill-group" role="group" aria-label="Severity Filter">
+                  <button class="pill-btn sev-chip sev-red is-selected" data-sev="red" type="button">Red</button>
+                  <button class="pill-btn sev-chip sev-orange is-selected" data-sev="orange" type="button">Orange</button>
+                  <button class="pill-btn sev-chip sev-yellow is-selected" data-sev="yellow" type="button">Yellow</button>
+                  <button class="pill-btn sev-chip sev-green is-selected" data-sev="green" type="button">Green</button>
+                </div>
+              </div>
+
+              <div class="field-group">
+                <label class="field-label" for="feed-filter-select">Source Feed</label>
+                <select id="feed-filter-select" class="input-control">
+                  <option value="all">All Verified Feeds</option>
+                </select>
+              </div>
+            </div>
+
+            <!-- 19 Subcategory Expandable Taxonomy Tree -->
+            <div class="panel-card" id="subcategory-tree">
+              <div class="card-header">
+                <h2>Taxonomy Matrix (19)</h2>
+                <button id="btn-select-all-cats" class="link-btn" type="button">Select All</button>
+              </div>
+
+              <details class="taxonomy-group" open>
+                <summary>
+                  <span>Natural Disasters (11)</span>
+                  <span class="group-actions">
+                    <span id="nat-cat-selected-count" class="tabular">11/11</span>
+                  </span>
+                </summary>
+                <div class="cat-bulk-row">
+                  <button class="link-btn" data-group-action="all" data-group="natural" type="button">All</button>
+                  <button class="link-btn" data-group-action="none" data-group="natural" type="button">None</button>
+                </div>
+                <div id="natural-subcat-list" class="subcat-grid"></div>
+              </details>
+
+              <details class="taxonomy-group" open>
+                <summary>
+                  <span>Non-Natural &amp; Infrastructure (8)</span>
+                  <span class="group-actions">
+                    <span id="nonnat-cat-selected-count" class="tabular">8/8</span>
+                  </span>
+                </summary>
+                <div class="cat-bulk-row">
+                  <button class="link-btn" data-group-action="all" data-group="non_natural" type="button">All</button>
+                  <button class="link-btn" data-group-action="none" data-group="non_natural" type="button">None</button>
+                </div>
+                <div id="non-natural-subcat-list" class="subcat-grid"></div>
+              </details>
+            </div>
+
+            <!-- GPS Simulator -->
+            <div class="panel-card" id="gps-simulator-card">
+              <div class="card-header">
+                <h2>Simulate GPS Coordinate</h2>
+                <button id="btn-clear-gps" class="link-btn" type="button">Clear Pin</button>
+              </div>
+              <div class="field-group">
+                <select id="sim-city-select" class="input-control" aria-label="Preset Coordinate for Simulation">
+                  <option value="">Select preset city or Red hazard...</option>
+                </select>
+              </div>
+              <div class="sim-coord-grid">
+                <input id="sim-lat-input" class="input-control tabular" type="number" step="0.0001" placeholder="Lat (-90..90)" aria-label="Simulated Latitude" />
+                <input id="sim-lon-input" class="input-control tabular" type="number" step="0.0001" placeholder="Lon (-180..180)" aria-label="Simulated Longitude" />
+                <select id="sim-radius-select" class="input-control" aria-label="Simulated Radius">
+                  <option value="25">25 km</option>
+                  <option value="50">50 km</option>
+                  <option value="100" selected>100 km</option>
+                  <option value="250">250 km</option>
+                  <option value="500">500 km</option>
+                </select>
+              </div>
+              <button id="btn-simulate-gps" class="btn btn-primary btn-block" type="button">
+                Simulate GPS Pin &amp; Check Alerts
+              </button>
+            </div>
+
+            <!-- Export Situation Brief -->
+            <div class="panel-card">
+              <div class="card-header">
+                <h2>Situation Brief &amp; Dispatch</h2>
+              </div>
+              <div class="brief-actions-row">
+                <button id="btn-export-brief" class="btn btn-primary btn-block" type="button">
+                  Export Situation Brief
+                </button>
+              </div>
+            </div>
+
+            <!-- Filtered Incident Stream -->
+            <div class="panel-card">
+              <div class="card-header">
+                <h2>Active Incident Stream</h2>
+                <select id="consultant-sort-select" class="input-control compact-select" aria-label="Sort Incidents">
+                  <option value="severity">Severity</option>
+                  <option value="newest">Newest</option>
+                  <option value="distance">Distance</option>
+                </select>
+              </div>
+              <div class="stream-meta-bar">
+                <span id="consultant-stream-count" class="tabular">0 hazards</span>
+              </div>
+              <div id="empty-filter-state" class="empty-state" hidden>
+                <p>No active hazards match the current filters.</p>
+                <button id="btn-reset-filters" class="btn btn-secondary btn-sm" type="button">Reset Filters</button>
+              </div>
+              <div id="consultant-incident-list" class="incident-list"></div>
+            </div>
+          </section>
+        </div>
+      </aside>
+
+      <!-- Right Event Inspector Drawer -->
+      <aside id="event-inspector" aria-label="Selected Hazard Details" hidden>
+        <div class="inspector-header">
+          <div class="inspector-badges">
+            <span id="inspector-sev-badge" class="sev-badge">RED</span>
+            <span id="inspector-domain-badge" class="domain-badge">Natural</span>
+            <span id="inspector-prov-badge" class="prov-badge">LIVE</span>
+            <span id="inspector-siren-badge" class="siren-badge">SIREN ELIGIBLE</span>
+          </div>
+          <button id="inspector-close-btn" class="close-btn" type="button" aria-label="Close Inspector">×</button>
+        </div>
+
+        <div class="inspector-body">
+          <div class="inspector-cat" id="inspector-category">Earthquake</div>
+          <h2 id="inspector-title">Select a hazard marker</h2>
+          <p id="inspector-summary" class="inspector-summary"></p>
+
+          <dl class="telemetry-grid">
+            <div>
+              <dt>Coordinates</dt>
+              <dd id="inspector-coords" class="tabular">—</dd>
+            </div>
+            <div>
+              <dt>Impact Radius</dt>
+              <dd id="inspector-radius" class="tabular">—</dd>
+            </div>
+            <div>
+              <dt>Metric / Magnitude</dt>
+              <dd id="inspector-metric">—</dd>
+            </div>
+            <div>
+              <dt>Population Exposed</dt>
+              <dd id="inspector-exposure" class="tabular">—</dd>
+            </div>
+            <div>
+              <dt>Country / Region</dt>
+              <dd id="inspector-location">—</dd>
+            </div>
+            <div>
+              <dt>GLIDE ID</dt>
+              <dd id="inspector-glide" class="tabular">—</dd>
+            </div>
+            <div>
+              <dt>Source Feed</dt>
+              <dd id="inspector-source">—</dd>
+            </div>
+            <div>
+              <dt>Published (UTC)</dt>
+              <dd id="inspector-published" class="tabular">—</dd>
+            </div>
+          </dl>
+
+          <div class="inspector-actions">
+            <button id="inspector-fly-btn" class="btn btn-secondary btn-sm" type="button">Fly To</button>
+            <button id="inspector-checklist-btn" class="btn btn-secondary btn-sm" type="button">Checklist</button>
+            <a id="inspector-source-link" class="btn btn-secondary btn-sm" href="#" target="_blank" rel="noopener noreferrer">Source ↗</a>
+          </div>
+          <div class="inspector-share-row">
+            <button id="inspector-wa-btn" class="btn btn-whatsapp btn-sm" type="button">Share WhatsApp</button>
+            <button id="inspector-tg-btn" class="btn btn-telegram btn-sm" type="button">Share Telegram</button>
+          </div>
+        </div>
+      </aside>
+    </main>
+
+    <!-- Footnote Ad Container (Strictly hidden on Desktop & Native Android) -->
+    <footer id="ad-footnote-slot" aria-label="Sponsored Footer" hidden></footer>
+  </div>
+
+  <!-- Full-Screen Emergency Proximity Alert Takeover -->
+  <div id="emergency-alert-overlay" role="alertdialog" aria-modal="true" aria-labelledby="alert-hazard-title" hidden>
+    <div class="alert-frame">
+      <div class="alert-pulse-bar">
+        <span class="alert-code">CRITICAL HAZARD PROXIMITY ALERT</span>
+        <span id="alert-siren-status" class="siren-pill tabular">SIREN ACTIVE</span>
+      </div>
+      <h1 id="alert-hazard-title">HAZARD DETECTED IN PERIMETER</h1>
+      <p id="alert-hazard-meta" class="alert-meta tabular"></p>
+      <p id="alert-hazard-summary" class="alert-summary"></p>
+
+      <div class="alert-action-grid">
+        <button id="btn-dismiss-alert" class="btn btn-alert-dismiss" type="button">Silence &amp; Dismiss</button>
+        <button id="btn-alert-checklist" class="btn btn-secondary" type="button">Open Survival Checklist</button>
+        <button id="btn-alert-whatsapp" class="btn btn-whatsapp" type="button">Share SOS on WhatsApp</button>
+        <button id="btn-alert-telegram" class="btn btn-telegram" type="button">Share SOS on Telegram</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Survival Checklists Modal -->
+  <div id="checklists-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="checklists-modal-title" hidden>
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 id="checklists-modal-title">Offline Survival Checklists (19 Hazards)</h2>
+        <button class="close-btn modal-close" data-close-modal="checklists-modal" type="button" aria-label="Close Checklists">×</button>
+      </div>
+      <div class="modal-body">
+        <label class="field-label" for="checklist-category-select">Hazard Category</label>
+        <select id="checklist-category-select" class="input-control"></select>
+        <p id="checklist-category-desc" class="muted-note"></p>
+        <ol id="checklist-steps-list" class="checklist-steps"></ol>
+      </div>
+    </div>
+  </div>
+
+  <!-- Feed Telemetry Modal -->
+  <div id="feeds-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="feeds-modal-title" hidden>
+    <div class="modal-card modal-wide">
+      <div class="modal-header">
+        <h2 id="feeds-modal-title">Upstream Feed Telemetry &amp; Cache Health</h2>
+        <button class="close-btn modal-close" data-close-modal="feeds-modal" type="button" aria-label="Close Feeds Modal">×</button>
+      </div>
+      <div class="modal-body">
+        <div id="feeds-summary-bar" class="muted-note tabular"></div>
+        <div class="table-wrap">
+          <table class="telemetry-table">
+            <thead>
+              <tr>
+                <th>Feed</th>
+                <th>Type</th>
+                <th>Status</th>
+                <th>Events</th>
+                <th>Cached</th>
+                <th>Latency</th>
+              </tr>
+            </thead>
+            <tbody id="feeds-table-body"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Consultant Situation Brief Modal -->
+  <div id="brief-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="brief-modal-title" hidden>
+    <div class="modal-card modal-wide">
+      <div class="modal-header">
+        <h2 id="brief-modal-title">Consultant Executive Situation Brief</h2>
+        <button class="close-btn modal-close" data-close-modal="brief-modal" type="button" aria-label="Close Brief Modal">×</button>
+      </div>
+      <div class="modal-body">
+        <div class="brief-tabs">
+          <button id="brief-tab-md" class="pill-btn is-selected" type="button">Markdown Brief</button>
+          <button id="brief-tab-json" class="pill-btn" type="button">JSON Payload</button>
+        </div>
+        <textarea id="brief-preview-text" class="brief-textarea tabular" readonly aria-label="Situation Brief Content"></textarea>
+        <div class="brief-modal-actions">
+          <button id="btn-brief-copy-md" class="btn btn-primary btn-sm" type="button">Copy Markdown</button>
+          <button id="btn-brief-copy-json" class="btn btn-secondary btn-sm" type="button">Copy JSON</button>
+          <button id="btn-brief-download-md" class="btn btn-secondary btn-sm" type="button">Download .md</button>
+          <button id="btn-brief-whatsapp" class="btn btn-whatsapp btn-sm" type="button">WhatsApp</button>
+          <button id="btn-brief-telegram" class="btn btn-telegram btn-sm" type="button">Telegram</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Accessible Status Toast -->
+  <div id="toast-region" role="status" aria-live="polite"></div>
+
+  <!-- Offline Local Vendor Libraries + Application Modules -->
+  <script src="js/vendor/three.min.js"></script>
+  <script src="js/vendor/topojson-client.min.js"></script>
+  <script src="js/data_client.js"></script>
+  <script src="js/globe_engine.js"></script>
+  <script src="js/share_and_ads.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
