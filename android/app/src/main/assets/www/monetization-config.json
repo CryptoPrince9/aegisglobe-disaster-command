@@ -1,7 +1,7 @@
 {
   "admob_enabled": false,
-  "admob_banner_unit_id": "",
-  "aads_unit_id": "",
-  "web_footnote_enabled": false,
+  "admob_banner_unit_id": "ca-app-pub-7832810596709340/9451566642",
+  "aads_unit_id": "2463487",
+  "web_footnote_enabled": true,
   "remote_config_url": "https://cryptoprince9.github.io/aegisglobe-disaster-command/monetization-config.json"
 }

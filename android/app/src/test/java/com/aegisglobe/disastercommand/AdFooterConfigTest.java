@@ -87,7 +87,11 @@ public class AdFooterConfigTest {
         String raw = new String(Files.readAllBytes(assetFile.toPath()), StandardCharsets.UTF_8);
         MonetizationConfig cfg = AdFooterController.parseConfig(raw, false);
         assertFalse(cfg.admobEnabled);
+        assertTrue(AdFooterController.isValidAdMobBannerUnitId(cfg.admobBannerUnitId));
+        assertTrue(AdFooterController.isValidAadsUnitId(cfg.aadsUnitId));
         assertTrue(cfg.remoteConfigUrl.startsWith("https://"));
-        assertEquals(AdMode.SPONSOR_BAR, AdFooterController.resolveAdMode(cfg, true, true));
+        assertEquals(AdMode.AADS_IFRAME, AdFooterController.resolveAdMode(cfg, true, true));
+        assertEquals(AdMode.AADS_IFRAME, AdFooterController.resolveAdMode(cfg, false, true));
+        assertEquals(AdMode.SPONSOR_BAR, AdFooterController.resolveAdMode(cfg, true, false));
     }
 }
