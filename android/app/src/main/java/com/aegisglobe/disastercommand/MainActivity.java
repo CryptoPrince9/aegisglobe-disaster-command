@@ -9,7 +9,6 @@ import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.location.Location;
-import android.location.LocationManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -413,31 +412,7 @@ public class MainActivity extends AppCompatActivity {
 
         @JavascriptInterface
         public String getCurrentLocation() {
-            if (!HazardMonitorService.hasLocationPermission(MainActivity.this)) {
-                return "";
-            }
-            LocationManager lm = (LocationManager) getSystemService(Context.LOCATION_SERVICE);
-            if (lm == null) {
-                return "";
-            }
-            String[] providers = {
-                    LocationManager.GPS_PROVIDER,
-                    LocationManager.NETWORK_PROVIDER,
-                    LocationManager.PASSIVE_PROVIDER
-            };
-            Location best = null;
-            for (String provider : providers) {
-                try {
-                    Location candidate = lm.getLastKnownLocation(provider);
-                    if (candidate == null) {
-                        continue;
-                    }
-                    if (best == null || candidate.getTime() > best.getTime()) {
-                        best = candidate;
-                    }
-                } catch (SecurityException | IllegalArgumentException ignored) {
-                }
-            }
+            Location best = HazardMonitorService.getBestLastKnownLocation(MainActivity.this);
             if (best == null) {
                 return "";
             }

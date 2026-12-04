@@ -15,7 +15,10 @@ import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.webkit.RenderProcessGoneDetail;
+import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
@@ -183,14 +186,21 @@ public final class AdFooterController {
             boolean attached = attachNativeAdMob(cfg.admobBannerUnitId, new Runnable() {
                 @Override
                 public void run() {
-                    if (destroyed) {
-                        return;
-                    }
-                    if (online && isValidAadsUnitId(cfg.aadsUnitId)) {
-                        attachAadsSlot(cfg.aadsUnitId);
-                    } else {
-                        renderSponsorBar();
-                    }
+                    mainHandler.post(new Runnable() {
+                        @Override
+                        public void run() {
+                            if (destroyed) {
+                                return;
+                            }
+                            if (online && isValidAadsUnitId(cfg.aadsUnitId)) {
+                                if (!attachAadsSlot(cfg.aadsUnitId)) {
+                                    renderSponsorBar();
+                                }
+                            } else {
+                                renderSponsorBar();
+                            }
+                        }
+                    });
                 }
             });
             if (attached) {
@@ -260,6 +270,35 @@ public final class AdFooterController {
                     openExternalUri(container.getContext(), target);
                     return true;
                 }
+
+                @Override
+                public void onReceivedError(
+                        WebView view,
+                        WebResourceRequest request,
+                        WebResourceError error
+                ) {
+                    if (request == null || request.isForMainFrame()) {
+                        fallbackToSponsorBar();
+                    }
+                }
+
+                @Override
+                public void onReceivedHttpError(
+                        WebView view,
+                        WebResourceRequest request,
+                        WebResourceResponse errorResponse
+                ) {
+                    if ((request == null || request.isForMainFrame())
+                            && (errorResponse == null || errorResponse.getStatusCode() >= 400)) {
+                        fallbackToSponsorBar();
+                    }
+                }
+
+                @Override
+                public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
+                    fallbackToSponsorBar();
+                    return true;
+                }
             });
 
             wv.loadUrl(slotUrl);
@@ -271,6 +310,17 @@ public final class AdFooterController {
         } catch (Throwable ignored) {
             return false;
         }
+    }
+
+    private void fallbackToSponsorBar() {
+        mainHandler.post(new Runnable() {
+            @Override
+            public void run() {
+                if (!destroyed) {
+                    renderSponsorBar();
+                }
+            }
+        });
     }
 
     private void renderSponsorBar() {
