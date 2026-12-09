@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://cryptoprince9.github.io/aegisglobe-disaster-command/sitemap.xml
