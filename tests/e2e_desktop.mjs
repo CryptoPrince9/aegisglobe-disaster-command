@@ -456,30 +456,62 @@ async function runAndroidBridgeMockSuite(browser, baseUrl) {
   const mon = attachTelemetryMonitors(page, baseUrl);
 
   const baseline = JSON.parse(fs.readFileSync(path.join(ROOT_DIR, "data", "baseline_hazards.json"), "utf8"));
-  const smallPayload = JSON.stringify({
-    synced_at: baseline.synced_at,
-    hazards: baseline.hazards.slice(0, 6),
-    feeds: baseline.feeds || []
+  // Reproduce the Android SQLite cache bug: cached payload with stale timestamp & missing feeds array
+  const staleNativePayload = JSON.stringify({
+    synced_at: "2026-12-01T00:00:00Z",
+    hazards: baseline.hazards.slice(0, 3)
   });
 
-  await page.route("**/hazards.json", async (route) => {
+  const remoteMirrorUrl = "https://cryptoprince9.github.io/aegisglobe-disaster-command/hazards.json";
+  const remoteMirrorFeeds = [
+    { feed_id: "usgs", name: "USGS Earthquakes", source_type: "official_hazard", status: "OK", event_count: 4, cached_count: 0, latency_ms: 95 },
+    { feed_id: "gdacs", name: "GDACS Multi-Hazard", source_type: "official_hazard", status: "OK", event_count: 3, cached_count: 0, latency_ms: 140 }
+  ];
+  let failRemoteMirror = false;
+  let remoteMirrorHits = 0;
+
+  // Simulate Android AssetWebViewClient: relative ./hazards.json is NOT bundled in APK assets -> 404
+  await page.route(`${baseUrl}/hazards.json`, async (route) => {
+    await route.fulfill({ status: 404, contentType: "application/json", body: "" });
+  });
+
+  // Intercept the absolute remote GitHub Pages mirror that Android WebView should fetch
+  await page.route(remoteMirrorUrl, async (route) => {
+    remoteMirrorHits += 1;
+    if (failRemoteMirror) {
+      await route.abort("failed");
+      return;
+    }
     await route.fulfill({
       status: 200,
       contentType: "application/json",
+      headers: { "Access-Control-Allow-Origin": "*" },
       body: JSON.stringify({
-        synced_at: "2020-01-01T00:00:00Z",
-        hazards: baseline.hazards.slice(0, 2)
+        synced_at: "2026-12-09T12:00:00Z",
+        hazards: baseline.hazards.slice(0, 6),
+        feeds: remoteMirrorFeeds
       })
     });
   });
 
-  await page.addInitScript((payloadStr) => {
+  const directFallbackPayload = JSON.stringify({
+    synced_at: "2026-12-09T12:05:00Z",
+    hazards: baseline.hazards.slice(0, 7),
+    feeds: remoteMirrorFeeds
+  });
+
+  await page.addInitScript(({ staleStr, directStr }) => {
     window.__nativeCalls = [];
     window.AegisNative = {
       isNativeAndroid: () => true,
       getOfflineOrLiveHazards: () => {
         window.__nativeCalls.push("getOfflineOrLiveHazards");
-        return payloadStr;
+        return staleStr;
+      },
+      cacheLiveSnapshot: (json) => window.__nativeCalls.push(`cacheLiveSnapshot:${json.length}`),
+      syncLiveHazardsNow: () => {
+        window.__nativeCalls.push("syncLiveHazardsNow");
+        return directStr;
       },
       getCurrentLocation: () => JSON.stringify({ lat: 30.0444, lon: 31.2357, accuracy: 12, provider: "gps", timestamp: Date.now() }),
       armGuard: (r, s, d, w) => window.__nativeCalls.push(`armGuard:${r}:${s}:${d}:${w}`),
@@ -490,10 +522,34 @@ async function runAndroidBridgeMockSuite(browser, baseUrl) {
       shareToApp: (target, text) => window.__nativeCalls.push(`shareToApp:${target}:${text.length}`),
       openSystemNotificationSettings: () => window.__nativeCalls.push("openSystemNotificationSettings")
     };
-  }, smallPayload);
+  }, { staleStr: staleNativePayload, directStr: directFallbackPayload });
 
   await page.goto(baseUrl, { waitUntil: "networkidle" });
   await page.waitForFunction(() => Number(document.getElementById("header-hazard-count")?.textContent || 0) === 6);
+
+  const initialOnlineState = await page.evaluate(() => ({
+    feedsBadge: document.getElementById("header-feeds-badge")?.textContent?.trim(),
+    dotOffline: document.getElementById("sync-status-dot")?.classList.contains("is-offline"),
+    calls: window.__nativeCalls.slice()
+  }));
+  assert.equal(remoteMirrorHits, 1, "Android WebView must fetch the absolute remote mirror instead of 404ing on ./hazards.json");
+  assert.equal(initialOnlineState.feedsBadge, "2/2", "Android header badge must show live feeds (2/2), never OFFLINE");
+  assert.equal(initialOnlineState.dotOffline, false, "Android live mirror load must not mark status dot offline");
+  assert.ok(initialOnlineState.calls.some((c) => c.startsWith("cacheLiveSnapshot:")), "Android WebView must cache remote mirror snapshot into native SQLite");
+
+  // Manual Sync fallback: if remote mirror fails on Android, fall back to AegisNative.syncLiveHazardsNow()
+  failRemoteMirror = true;
+  await page.click("#btn-sync-now");
+  await page.waitForFunction(() => Number(document.getElementById("header-hazard-count")?.textContent || 0) === 7);
+
+  const fallbackSyncState = await page.evaluate(() => ({
+    feedsBadge: document.getElementById("header-feeds-badge")?.textContent?.trim(),
+    dotOffline: document.getElementById("sync-status-dot")?.classList.contains("is-offline"),
+    calls: window.__nativeCalls.slice()
+  }));
+  assert.equal(fallbackSyncState.feedsBadge, "2/2", "Android native direct sync fallback must keep live feed badge");
+  assert.equal(fallbackSyncState.dotOffline, false, "Android native direct sync fallback must not mark status dot offline");
+  assert.ok(fallbackSyncState.calls.includes("syncLiveHazardsNow"), "Android Sync must invoke AegisNative.syncLiveHazardsNow when mirror fails");
 
   await page.click("#mobile-sheet-toggle");
   await page.click("#btn-toggle-guard");
@@ -519,7 +575,8 @@ async function runAndroidBridgeMockSuite(browser, baseUrl) {
   assert.ok(bridgeState.calls.includes("testFullScreenSiren"), "Bridge must invoke testFullScreenSiren");
   assert.ok(bridgeState.calls.some((c) => c.startsWith("shareToApp:whatsapp:")), "Bridge must route WhatsApp share natively");
 
-  assert.deepEqual(mon.consoleErrors, [], `Android bridge console errors: ${mon.consoleErrors.join(" | ")}`);
+  const unexpectedConsoleErrors = mon.consoleErrors.filter((e) => !e.includes("Failed to load resource: net::ERR_FAILED"));
+  assert.deepEqual(unexpectedConsoleErrors, [], `Android bridge console errors: ${unexpectedConsoleErrors.join(" | ")}`);
   assert.deepEqual(mon.pageErrors, [], `Android bridge page errors: ${mon.pageErrors.join(" | ")}`);
 
   await context.close();
@@ -578,7 +635,11 @@ async function main() {
     await stopServer(srv.proc);
     for (const suffix of ["", "-wal", "-shm"]) {
       const f = `${tmpDb}${suffix}`;
-      if (fs.existsSync(f)) fs.unlinkSync(f);
+      try {
+        if (fs.existsSync(f)) fs.unlinkSync(f);
+      } catch (_cleanupErr) {
+        // Ignore transient Windows file lock on temp DB cleanup
+      }
     }
   }
 }

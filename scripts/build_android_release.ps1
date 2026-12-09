@@ -10,7 +10,7 @@ $AndroidDir = Join-Path $RepoRoot "android"
 $AssetsWwwDir = Join-Path $AndroidDir "app\src\main\assets\www"
 $MonetizationConfigPath = Join-Path $AssetsWwwDir "monetization-config.json"
 $StoreReleaseDir = Join-Path $RepoRoot "store-release"
-$FinalApkPath = Join-Path $StoreReleaseDir "AegisGlobe-v1.1.0-release.apk"
+$FinalApkPath = Join-Path $StoreReleaseDir "AegisGlobe-v1.1.1-release.apk"
 
 $SdkRoot = if ($env:ANDROID_HOME -and (Test-Path $env:ANDROID_HOME)) {
     $env:ANDROID_HOME
@@ -136,7 +136,7 @@ if (-not (Test-Path $UnsignedApk)) {
 
 Write-Host "[4/5] Aligning (zipalign -p -f 4) and signing APK (v1 + v2 + v3)..."
 New-Item -ItemType Directory -Path $StoreReleaseDir -Force | Out-Null
-$AlignedApkPath = Join-Path $StoreReleaseDir "AegisGlobe-v1.1.0-aligned-temp.apk"
+$AlignedApkPath = Join-Path $StoreReleaseDir "AegisGlobe-v1.1.1-aligned-temp.apk"
 if (Test-Path $AlignedApkPath) { Remove-Item -Path $AlignedApkPath -Force }
 if (Test-Path $FinalApkPath) { Remove-Item -Path $FinalApkPath -Force }
 

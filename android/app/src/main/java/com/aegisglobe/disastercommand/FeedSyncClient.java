@@ -42,24 +42,67 @@ public final class FeedSyncClient {
     private static final int CONNECT_TIMEOUT_MS = 8000;
     private static final int READ_TIMEOUT_MS = 12000;
 
+    public static final class SyncResult {
+        public final List<HazardRecord> hazards;
+        public final String feedsJson;
+        public final String syncedAt;
+        public final String sourceMode;
+
+        public SyncResult(List<HazardRecord> hazards, String feedsJson, String syncedAt, String sourceMode) {
+            this.hazards = hazards != null ? hazards : new ArrayList<HazardRecord>();
+            this.feedsJson = (feedsJson != null && !feedsJson.trim().isEmpty()) ? feedsJson.trim() : "[]";
+            this.syncedAt = syncedAt != null ? syncedAt.trim() : "";
+            this.sourceMode = sourceMode != null ? sourceMode.trim() : "empty";
+        }
+    }
+
     private FeedSyncClient() {
     }
 
     public static List<HazardRecord> fetchHazards() {
+        return fetchLiveSyncResult().hazards;
+    }
+
+    public static SyncResult fetchLiveSyncResult() {
         String pagesBody = httpGet(PAGES_SNAPSHOT_URL);
         if (pagesBody != null) {
-            List<HazardRecord> parsed = parseSnapshotJson(pagesBody);
-            if (!parsed.isEmpty()) {
-                return parsed;
+            SyncResult snapshot = parseSnapshotResult(pagesBody);
+            if (!snapshot.hazards.isEmpty()) {
+                return snapshot;
             }
         }
 
         Map<String, HazardRecord> merged = new LinkedHashMap<>();
-        addAllUnique(merged, parseUsgsGeoJson(httpGet(USGS_URL)));
-        addAllUnique(merged, parseGdacsGeoJson(httpGet(GDACS_URL)));
-        addAllUnique(merged, parseEonetJson(httpGet(EONET_URL)));
-        addAllUnique(merged, parseNoaaNwsGeoJson(httpGet(NOAA_NWS_URL)));
-        return new ArrayList<>(merged.values());
+
+        long t0 = System.currentTimeMillis();
+        List<HazardRecord> usgs = parseUsgsGeoJson(httpGet(USGS_URL));
+        int usgsMs = (int) Math.max(0L, System.currentTimeMillis() - t0);
+        addAllUnique(merged, usgs);
+
+        long t1 = System.currentTimeMillis();
+        List<HazardRecord> gdacs = parseGdacsGeoJson(httpGet(GDACS_URL));
+        int gdacsMs = (int) Math.max(0L, System.currentTimeMillis() - t1);
+        addAllUnique(merged, gdacs);
+
+        long t2 = System.currentTimeMillis();
+        List<HazardRecord> eonet = parseEonetJson(httpGet(EONET_URL));
+        int eonetMs = (int) Math.max(0L, System.currentTimeMillis() - t2);
+        addAllUnique(merged, eonet);
+
+        long t3 = System.currentTimeMillis();
+        List<HazardRecord> nws = parseNoaaNwsGeoJson(httpGet(NOAA_NWS_URL));
+        int nwsMs = (int) Math.max(0L, System.currentTimeMillis() - t3);
+        addAllUnique(merged, nws);
+
+        List<HazardRecord> combined = new ArrayList<>(merged.values());
+        if (combined.isEmpty()) {
+            return new SyncResult(combined, "[]", "", "empty");
+        }
+        String feedsJson = buildDirectFeedsJson(
+                usgs.size(), gdacs.size(), eonet.size(), nws.size(),
+                usgsMs, gdacsMs, eonetMs, nwsMs
+        );
+        return new SyncResult(combined, feedsJson, nowIsoUtc(), "android_live_direct");
     }
 
     private static void addAllUnique(Map<String, HazardRecord> target, List<HazardRecord> items) {
@@ -71,6 +114,130 @@ public final class FeedSyncClient {
                 target.put(item.id, item);
             }
         }
+    }
+
+    static SyncResult parseSnapshotResult(String body) {
+        List<HazardRecord> hazards = parseSnapshotJson(body);
+        if (body == null || body.trim().isEmpty()) {
+            return new SyncResult(hazards, "[]", "", "empty");
+        }
+        try {
+            JSONObject root = new JSONObject(body);
+            String syncedAt = root.optString("synced_at", "").trim();
+            if (syncedAt.isEmpty() && !hazards.isEmpty()) {
+                syncedAt = nowIsoUtc();
+            }
+            JSONArray feedsArr = root.optJSONArray("feeds");
+            String feedsJson = (feedsArr != null && feedsArr.length() > 0) ? feedsArr.toString() : "[]";
+            return new SyncResult(hazards, feedsJson, syncedAt, hazards.isEmpty() ? "empty" : "android_live_mirror");
+        } catch (Exception ignored) {
+            return new SyncResult(hazards, "[]", hazards.isEmpty() ? "" : nowIsoUtc(), hazards.isEmpty() ? "empty" : "android_live_mirror");
+        }
+    }
+
+    static String buildNativePayloadJson(
+            List<HazardRecord> hazards,
+            String feedsJson,
+            String syncedAt,
+            boolean markCached
+    ) {
+        JSONObject root = new JSONObject();
+        JSONArray arr = new JSONArray();
+        try {
+            if (hazards != null) {
+                for (HazardRecord h : hazards) {
+                    if (h == null) {
+                        continue;
+                    }
+                    JSONObject obj = new JSONObject();
+                    obj.put("id", h.id);
+                    obj.put("domain", h.domain);
+                    obj.put("category", h.category);
+                    obj.put("subcategory", h.subcategory);
+                    obj.put("title", h.title);
+                    obj.put("summary", h.summary);
+                    obj.put("lat", h.lat);
+                    obj.put("lon", h.lon);
+                    obj.put("severity", h.severity);
+                    obj.put("severity_score", h.severityScore);
+                    obj.put("radius_km", h.radiusKm);
+                    obj.put("magnitude_or_metric", h.magnitudeOrMetric);
+                    obj.put("country", h.country);
+                    obj.put("region", h.region);
+                    obj.put("source_name", h.sourceName);
+                    obj.put("source_type", h.sourceType);
+                    obj.put("source_url", h.sourceUrl);
+                    obj.put("glide_id", h.glideId);
+                    obj.put("published_at", h.publishedAt);
+                    String prov = markCached
+                            ? "CACHED"
+                            : ((h.provenance != null && !h.provenance.trim().isEmpty()) ? h.provenance : "LIVE");
+                    obj.put("provenance", prov);
+                    obj.put("siren_eligible", h.sirenEligible);
+                    arr.put(obj);
+                }
+            }
+            JSONArray feedsArr;
+            try {
+                feedsArr = (feedsJson != null && !feedsJson.trim().isEmpty())
+                        ? new JSONArray(feedsJson)
+                        : new JSONArray();
+            } catch (Exception ignoredFeeds) {
+                feedsArr = new JSONArray();
+            }
+            root.put("synced_at", syncedAt != null ? syncedAt : "");
+            root.put("count", arr.length());
+            root.put("hazards", arr);
+            root.put("feeds", feedsArr);
+            return root.toString();
+        } catch (Exception ignored) {
+            return "{\"synced_at\":\"\",\"count\":0,\"hazards\":[],\"feeds\":[]}";
+        }
+    }
+
+    static String buildDirectFeedsJson(
+            int usgsCount,
+            int gdacsCount,
+            int eonetCount,
+            int nwsCount,
+            int usgsMs,
+            int gdacsMs,
+            int eonetMs,
+            int nwsMs
+    ) {
+        JSONArray feeds = new JSONArray();
+        feeds.put(makeFeedStatus("usgs", "USGS Earthquakes", "official_hazard", usgsCount, usgsMs));
+        feeds.put(makeFeedStatus("gdacs", "GDACS Multi-Hazard", "official_hazard", gdacsCount, gdacsMs));
+        feeds.put(makeFeedStatus("eonet", "NASA EONET", "official_hazard", eonetCount, eonetMs));
+        feeds.put(makeFeedStatus("noaa_nws", "NOAA NWS Alerts", "cap_alert", nwsCount, nwsMs));
+        return feeds.toString();
+    }
+
+    private static JSONObject makeFeedStatus(
+            String feedId,
+            String name,
+            String sourceType,
+            int eventCount,
+            int latencyMs
+    ) {
+        JSONObject f = new JSONObject();
+        try {
+            f.put("feed_id", feedId);
+            f.put("name", name);
+            f.put("source_type", sourceType);
+            f.put("status", eventCount > 0 ? "OK" : "ERROR");
+            f.put("event_count", Math.max(0, eventCount));
+            f.put("cached_count", 0);
+            f.put("latency_ms", Math.max(0, latencyMs));
+        } catch (Exception ignored) {
+        }
+        return f;
+    }
+
+    private static String nowIsoUtc() {
+        SimpleDateFormat fmt = new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US);
+        fmt.setTimeZone(TimeZone.getTimeZone("UTC"));
+        return fmt.format(new Date());
     }
 
     static List<HazardRecord> parseSnapshotJson(String body) {

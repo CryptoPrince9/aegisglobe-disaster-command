@@ -27,7 +27,7 @@ import java.util.TimeZone;
 public class HazardDatabaseHelper extends SQLiteOpenHelper {
 
     private static final String DB_NAME = "aegisglobe_command.db";
-    private static final int DB_VERSION = 1;
+    private static final int DB_VERSION = 2;
 
     private static final String TABLE_HAZARDS = "hazards_cache";
     private static final String TABLE_WATCHLIST = "watchlist_locations";
@@ -43,6 +43,7 @@ public class HazardDatabaseHelper extends SQLiteOpenHelper {
         public final boolean dndOverride;
         public final boolean sirenForWatchlist;
         public final String lastSyncedAt;
+        public final String feedsJson;
 
         public GuardSettings(
                 boolean armed,
@@ -52,6 +53,18 @@ public class HazardDatabaseHelper extends SQLiteOpenHelper {
                 boolean sirenForWatchlist,
                 String lastSyncedAt
         ) {
+            this(armed, radiusKm, minSeverity, dndOverride, sirenForWatchlist, lastSyncedAt, "[]");
+        }
+
+        public GuardSettings(
+                boolean armed,
+                double radiusKm,
+                String minSeverity,
+                boolean dndOverride,
+                boolean sirenForWatchlist,
+                String lastSyncedAt,
+                String feedsJson
+        ) {
             this.armed = armed;
             this.radiusKm = (Double.isFinite(radiusKm) && radiusKm > 0.0) ? radiusKm : 100.0;
             this.minSeverity = (minSeverity != null && !minSeverity.trim().isEmpty())
@@ -60,6 +73,7 @@ public class HazardDatabaseHelper extends SQLiteOpenHelper {
             this.dndOverride = dndOverride;
             this.sirenForWatchlist = sirenForWatchlist;
             this.lastSyncedAt = lastSyncedAt != null ? lastSyncedAt : "";
+            this.feedsJson = (feedsJson != null && !feedsJson.trim().isEmpty()) ? feedsJson.trim() : "[]";
         }
     }
 
@@ -125,28 +139,34 @@ public class HazardDatabaseHelper extends SQLiteOpenHelper {
                 + "min_severity TEXT DEFAULT 'orange',"
                 + "dnd_override INTEGER DEFAULT 0,"
                 + "siren_for_watchlist INTEGER DEFAULT 0,"
-                + "last_synced_at TEXT DEFAULT ''"
+                + "last_synced_at TEXT DEFAULT '',"
+                + "feeds_json TEXT DEFAULT '[]'"
                 + ")");
 
         db.execSQL("INSERT OR IGNORE INTO " + TABLE_SETTINGS
-                + " (id, armed, radius_km, min_severity, dnd_override, siren_for_watchlist, last_synced_at) "
-                + "VALUES (1, 0, 100.0, 'orange', 0, 0, '')");
+                + " (id, armed, radius_km, min_severity, dnd_override, siren_for_watchlist, last_synced_at, feeds_json) "
+                + "VALUES (1, 0, 100.0, 'orange', 0, 0, '', '[]')");
     }
 
     @Override
     public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {
-        db.execSQL("DROP TABLE IF EXISTS " + TABLE_HAZARDS);
-        db.execSQL("DROP TABLE IF EXISTS " + TABLE_WATCHLIST);
-        db.execSQL("DROP TABLE IF EXISTS " + TABLE_ALERTED);
-        db.execSQL("DROP TABLE IF EXISTS " + TABLE_SETTINGS);
-        onCreate(db);
+        if (oldVersion < 2) {
+            try {
+                db.execSQL("ALTER TABLE " + TABLE_SETTINGS + " ADD COLUMN feeds_json TEXT DEFAULT '[]'");
+            } catch (Exception ignored) {
+            }
+        }
     }
 
     public synchronized void upsertHazards(List<HazardRecord> hazards) {
-        upsertHazards(hazards, nowIsoUtc());
+        upsertHazards(hazards, nowIsoUtc(), null);
     }
 
     public synchronized void upsertHazards(List<HazardRecord> hazards, String syncedAt) {
+        upsertHazards(hazards, syncedAt, null);
+    }
+
+    public synchronized void upsertHazards(List<HazardRecord> hazards, String syncedAt, String feedsJson) {
         if (hazards == null) {
             return;
         }
@@ -187,11 +207,24 @@ public class HazardDatabaseHelper extends SQLiteOpenHelper {
                 }
             }
             ContentValues settingsCv = new ContentValues();
-            settingsCv.put("last_synced_at", syncedAt != null ? syncedAt : nowIsoUtc());
+            settingsCv.put("last_synced_at", (syncedAt != null && !syncedAt.trim().isEmpty()) ? syncedAt.trim() : nowIsoUtc());
+            if (feedsJson != null && !feedsJson.trim().isEmpty()) {
+                settingsCv.put("feeds_json", feedsJson.trim());
+            }
             db.update(TABLE_SETTINGS, settingsCv, "id = 1", null);
             db.setTransactionSuccessful();
         } finally {
             db.endTransaction();
+        }
+    }
+
+    public synchronized void saveRawSnapshot(String snapshotJson) {
+        if (snapshotJson == null || snapshotJson.trim().isEmpty()) {
+            return;
+        }
+        FeedSyncClient.SyncResult parsed = FeedSyncClient.parseSnapshotResult(snapshotJson);
+        if (!parsed.hazards.isEmpty()) {
+            upsertHazards(parsed.hazards, parsed.syncedAt, parsed.feedsJson);
         }
     }
 
@@ -235,43 +268,13 @@ public class HazardDatabaseHelper extends SQLiteOpenHelper {
     }
 
     public synchronized String getAllHazardsJson() {
+        return getAllHazardsJson(false);
+    }
+
+    public synchronized String getAllHazardsJson(boolean markCached) {
         List<HazardRecord> hazards = getAllHazards();
         GuardSettings settings = getGuardSettings();
-        JSONObject root = new JSONObject();
-        JSONArray arr = new JSONArray();
-        try {
-            for (HazardRecord h : hazards) {
-                JSONObject obj = new JSONObject();
-                obj.put("id", h.id);
-                obj.put("domain", h.domain);
-                obj.put("category", h.category);
-                obj.put("subcategory", h.subcategory);
-                obj.put("title", h.title);
-                obj.put("summary", h.summary);
-                obj.put("lat", h.lat);
-                obj.put("lon", h.lon);
-                obj.put("severity", h.severity);
-                obj.put("severity_score", h.severityScore);
-                obj.put("radius_km", h.radiusKm);
-                obj.put("magnitude_or_metric", h.magnitudeOrMetric);
-                obj.put("country", h.country);
-                obj.put("region", h.region);
-                obj.put("source_name", h.sourceName);
-                obj.put("source_type", h.sourceType);
-                obj.put("source_url", h.sourceUrl);
-                obj.put("glide_id", h.glideId);
-                obj.put("published_at", h.publishedAt);
-                obj.put("provenance", "CACHED");
-                obj.put("siren_eligible", h.sirenEligible);
-                arr.put(obj);
-            }
-            root.put("synced_at", settings.lastSyncedAt);
-            root.put("count", hazards.size());
-            root.put("hazards", arr);
-        } catch (Exception ignored) {
-            return "{\"synced_at\":\"\",\"count\":0,\"hazards\":[]}";
-        }
-        return root.toString();
+        return FeedSyncClient.buildNativePayloadJson(hazards, settings.feedsJson, settings.lastSyncedAt, markCached);
     }
 
     public synchronized void saveWatchlistJson(String watchlistJson) {
@@ -412,6 +415,7 @@ public class HazardDatabaseHelper extends SQLiteOpenHelper {
             ContentValues initCv = new ContentValues(cv);
             initCv.put("id", 1);
             initCv.put("last_synced_at", "");
+            initCv.put("feeds_json", "[]");
             db.insertWithOnConflict(TABLE_SETTINGS, null, initCv, SQLiteDatabase.CONFLICT_IGNORE);
         }
     }
@@ -420,7 +424,7 @@ public class HazardDatabaseHelper extends SQLiteOpenHelper {
         SQLiteDatabase db = getReadableDatabase();
         Cursor c = null;
         try {
-            c = db.rawQuery("SELECT armed, radius_km, min_severity, dnd_override, siren_for_watchlist, last_synced_at "
+            c = db.rawQuery("SELECT armed, radius_km, min_severity, dnd_override, siren_for_watchlist, last_synced_at, feeds_json "
                     + "FROM " + TABLE_SETTINGS + " WHERE id = 1", null);
             if (c.moveToFirst()) {
                 return new GuardSettings(
@@ -429,7 +433,8 @@ public class HazardDatabaseHelper extends SQLiteOpenHelper {
                         c.getString(2),
                         c.getInt(3) == 1,
                         c.getInt(4) == 1,
-                        c.getString(5)
+                        c.getString(5),
+                        c.getString(6)
                 );
             }
         } finally {
@@ -437,7 +442,7 @@ public class HazardDatabaseHelper extends SQLiteOpenHelper {
                 c.close();
             }
         }
-        return new GuardSettings(false, 100.0, "orange", false, false, "");
+        return new GuardSettings(false, 100.0, "orange", false, false, "", "[]");
     }
 
     @Override

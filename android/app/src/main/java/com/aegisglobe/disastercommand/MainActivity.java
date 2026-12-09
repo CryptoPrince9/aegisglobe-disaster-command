@@ -53,6 +53,8 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 /**
  * Primary edge-to-edge dark WebView host stacked cleanly above a native 56dp footnote ad/sponsor bar.
@@ -71,6 +73,7 @@ public class MainActivity extends AppCompatActivity {
     private WebView webView;
     private FrameLayout footerContainer;
     private AdFooterController adFooterController;
+    private final ExecutorService cacheExecutor = Executors.newSingleThreadExecutor();
 
     private volatile boolean pageLoaded = false;
     private String pendingChecklistCategory = null;
@@ -145,6 +148,7 @@ public class MainActivity extends AppCompatActivity {
 
     @Override
     protected void onDestroy() {
+        cacheExecutor.shutdownNow();
         if (adFooterController != null) {
             adFooterController.onDestroy();
             adFooterController = null;
@@ -408,10 +412,40 @@ public class MainActivity extends AppCompatActivity {
         public String getOfflineOrLiveHazards() {
             HazardDatabaseHelper db = HazardDatabaseHelper.getInstance(MainActivity.this);
             if (!db.getAllHazards().isEmpty()) {
-                return db.getAllHazardsJson();
+                return db.getAllHazardsJson(false);
             }
             String baseline = readAssetText(BASELINE_ASSET_PATH);
-            return baseline != null ? baseline : "{\"synced_at\":\"\",\"count\":0,\"hazards\":[]}";
+            return baseline != null ? baseline : "{\"synced_at\":\"\",\"count\":0,\"hazards\":[],\"feeds\":[]}";
+        }
+
+        @JavascriptInterface
+        public void cacheLiveSnapshot(final String snapshotJson) {
+            if (snapshotJson == null || snapshotJson.trim().isEmpty()) {
+                return;
+            }
+            cacheExecutor.execute(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        HazardDatabaseHelper.getInstance(MainActivity.this).saveRawSnapshot(snapshotJson);
+                    } catch (Throwable ignored) {
+                    }
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public String syncLiveHazardsNow() {
+            try {
+                FeedSyncClient.SyncResult result = FeedSyncClient.fetchLiveSyncResult();
+                if (result != null && !result.hazards.isEmpty()) {
+                    HazardDatabaseHelper db = HazardDatabaseHelper.getInstance(MainActivity.this);
+                    db.upsertHazards(result.hazards, result.syncedAt, result.feedsJson);
+                    return db.getAllHazardsJson(false);
+                }
+            } catch (Throwable ignored) {
+            }
+            return "";
         }
 
         @JavascriptInterface

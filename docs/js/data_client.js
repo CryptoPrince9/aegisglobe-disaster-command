@@ -9,6 +9,7 @@
   var WATCHLIST_STORAGE_KEY = "aegisglobe_watchlist_v1";
   var GUARD_STORAGE_KEY = "aegisglobe_guard_v1";
   var ACK_STORAGE_KEY = "aegisglobe_acknowledged_v1";
+  var REMOTE_MIRROR_URL = "https://cryptoprince9.github.io/aegisglobe-disaster-command/hazards.json";
 
   var NATURAL_CATEGORIES = {
     earthquake: {
@@ -705,8 +706,11 @@
     return String(candidateIso) > String(existingIso);
   }
 
-  async function loadHazards() {
-    // 1. Android Native Bridge priority
+  async function loadHazards(options) {
+    var opts = options || {};
+    var forceRemote = Boolean(opts.forceRemote);
+
+    // 1. Android Native Bridge priority (instant local cache + absolute remote live refresh)
     if (hasNativeBridge()) {
       var nativeData = null;
       try {
@@ -717,21 +721,48 @@
         nativeData = null;
       }
 
-      // Also refresh from ./hazards.json if online and newer
       var canTryRemote = !global.navigator || global.navigator.onLine !== false;
       if (canTryRemote) {
+        // 1a. Fetch absolute GitHub Pages live mirror (never relative ./hazards.json which 404s on appassets)
         try {
-          var liveMirror = await fetchJsonLocalOrRemote("./hazards.json", { timeoutMs: 4500 });
+          var liveMirror = await fetchJsonLocalOrRemote(REMOTE_MIRROR_URL, { timeoutMs: 8000 });
           if (liveMirror && Array.isArray(liveMirror.hazards) && liveMirror.hazards.length > 0) {
-            if (!nativeData || nativeData.hazards.length === 0 || isNewerIso(liveMirror.synced_at, nativeData.syncedAt)) {
+            var nativeHasFeeds = Boolean(nativeData && Array.isArray(nativeData.feeds) && nativeData.feeds.length > 0);
+            var nativeStrictlyNewer = Boolean(nativeData && nativeHasFeeds && isNewerIso(nativeData.syncedAt, liveMirror.synced_at));
+            if (forceRemote || !nativeData || nativeData.hazards.length === 0 || !nativeStrictlyNewer) {
+              if (global.AegisNative && typeof global.AegisNative.cacheLiveSnapshot === "function") {
+                try {
+                  global.AegisNative.cacheLiveSnapshot(JSON.stringify(liveMirror));
+                } catch (_cacheErr) {
+                  // Non-fatal
+                }
+              }
               return ingestPayload(liveMirror, "android_live_mirror");
             }
           }
         } catch (_ignoreMirrorErr) {
-          // Stay on native offline/cached payload
+          // Fall through to native direct-API sync
+        }
+
+        // 1b. Native direct sync fallback (Pages mirror via HttpURLConnection + direct USGS/GDACS/EONET/NWS APIs)
+        if (global.AegisNative && typeof global.AegisNative.syncLiveHazardsNow === "function") {
+          try {
+            var syncedStr = global.AegisNative.syncLiveHazardsNow();
+            if (syncedStr) {
+              var syncedParsed = typeof syncedStr === "string" ? JSON.parse(syncedStr) : syncedStr;
+              if (syncedParsed && Array.isArray(syncedParsed.hazards) && syncedParsed.hazards.length > 0) {
+                return ingestPayload(syncedParsed, "android_live_direct");
+              }
+            }
+          } catch (_nativeSyncErr) {
+            // Fall through to cached native payload
+          }
         }
       }
+
       if (nativeData && nativeData.hazards.length > 0) {
+        state.sourceMode = "android_offline_cache";
+        nativeData.sourceMode = "android_offline_cache";
         return nativeData;
       }
     }
@@ -774,8 +805,11 @@
   }
 
   async function syncNow() {
+    if (isNativeAndroid()) {
+      return loadHazards({ forceRemote: true });
+    }
     var isFileProto = Boolean(global.location && global.location.protocol === "file:");
-    if (!isFileProto && !isNativeAndroid()) {
+    if (!isFileProto) {
       try {
         await fetchJsonLocalOrRemote("./api/sync", { method: "POST", timeoutMs: 25000 });
       } catch (_syncErr) {

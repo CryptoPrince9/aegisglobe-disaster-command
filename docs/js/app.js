@@ -798,9 +798,13 @@
     appState.feeds = data.feeds || [];
     appState.syncedAt = data.syncedAt || "";
 
+    var isOfflineMode = data.sourceMode === "offline_baseline"
+      || data.sourceMode === "android_offline_cache"
+      || data.sourceMode === "empty";
+
     if (dot) {
       dot.classList.remove("is-syncing");
-      dot.classList.toggle("is-offline", data.sourceMode === "offline_baseline" || data.sourceMode === "empty");
+      dot.classList.toggle("is-offline", isOfflineMode);
     }
 
     $("header-hazard-count").textContent = formatNumber(appState.allHazards.length);
@@ -808,7 +812,9 @@
 
     var feeds = appState.feeds;
     var okCount = feeds.filter(function (f) { return f.status === "OK"; }).length;
-    $("header-feeds-badge").textContent = feeds.length > 0 ? (okCount + "/" + feeds.length) : "OFFLINE";
+    $("header-feeds-badge").textContent = (!isOfflineMode && feeds.length > 0)
+      ? (okCount + "/" + feeds.length)
+      : "OFFLINE";
 
     refreshFeedFilterDropdown();
     refreshSimulatorPresets();

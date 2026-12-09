@@ -274,9 +274,10 @@ public class HazardMonitorService extends Service {
             return;
         }
 
-        List<HazardRecord> hazards = FeedSyncClient.fetchHazards();
+        FeedSyncClient.SyncResult syncResult = FeedSyncClient.fetchLiveSyncResult();
+        List<HazardRecord> hazards = syncResult.hazards;
         if (hazards != null && !hazards.isEmpty()) {
-            db.upsertHazards(hazards);
+            db.upsertHazards(hazards, syncResult.syncedAt, syncResult.feedsJson);
         } else {
             hazards = db.getAllHazards();
         }
