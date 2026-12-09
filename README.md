@@ -3,7 +3,8 @@
 ![AegisGlobe Preview](docs/og-preview.png)
 
 **Open Live 3D Globe (Auto-Updates Every 15 Min):** https://cryptoprince9.github.io/aegisglobe-disaster-command/  
-**Download Signed Android APK (v1.1.0, 3.08 MB, Zero Ad SDKs):** https://github.com/CryptoPrince9/aegisglobe-disaster-command/releases/latest
+**Download Signed Android APK (v1.1.0, 3.08 MB, Zero Ad SDKs):** https://github.com/CryptoPrince9/aegisglobe-disaster-command/releases/latest  
+**Product Hunt:** https://www.producthunt.com/products/aegisglobe
 
 AegisGlobe is a free global disaster monitoring platform and native Android early-warning app. It combines a real-time 3D WebGL Earth view with 23 live official and news feeds covering 28 natural and human-induced crisis categories, running on a $0 GitHub Actions telemetry pipeline plus optional local FastAPI desktop mode.
 
