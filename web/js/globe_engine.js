@@ -123,8 +123,15 @@
     this.watchlistPins = [];
     this.atlasData = null;
     this.landPolygons = [];
+    this.countryFeatures = [];
     this.countrySegments = [];
     this.coastSegments = [];
+    this.informOverlay = {
+      layer: "off",
+      data: null,
+      byNum: {},
+      shadedCountries: 0
+    };
 
     this.width = Math.max(280, container.clientWidth || 800);
     this.height = Math.max(240, container.clientHeight || 600);
@@ -427,6 +434,7 @@
     if (!atlas || !global.topojson) return;
 
     this.landPolygons = [];
+    this.countryFeatures = [];
     this.coastSegments = [];
     this.countrySegments = [];
 
@@ -462,6 +470,38 @@
     }
 
     if (atlas.objects && atlas.objects.countries) {
+      var countriesGeo = global.topojson.feature(atlas, atlas.objects.countries);
+      if (countriesGeo && countriesGeo.type === "FeatureCollection" && Array.isArray(countriesGeo.features)) {
+        for (var ci = 0; ci < countriesGeo.features.length; ci++) {
+          var cf = countriesGeo.features[ci];
+          if (!cf || !cf.geometry) continue;
+          var rings = [];
+          if (cf.geometry.type === "Polygon") {
+            for (var r1 = 0; r1 < cf.geometry.coordinates.length; r1++) {
+              if (cf.geometry.coordinates[r1] && cf.geometry.coordinates[r1].length > 2) {
+                rings.push(cf.geometry.coordinates[r1]);
+              }
+            }
+          } else if (cf.geometry.type === "MultiPolygon") {
+            for (var p1 = 0; p1 < cf.geometry.coordinates.length; p1++) {
+              var poly = cf.geometry.coordinates[p1];
+              for (var r2 = 0; r2 < poly.length; r2++) {
+                if (poly[r2] && poly[r2].length > 2) {
+                  rings.push(poly[r2]);
+                }
+              }
+            }
+          }
+          if (rings.length > 0) {
+            this.countryFeatures.push({
+              num: cf.id !== undefined && cf.id !== null ? String(cf.id).padStart(3, "0") : "",
+              name: cf.properties && cf.properties.name ? String(cf.properties.name) : "",
+              rings: rings
+            });
+          }
+        }
+      }
+
       var countryMesh = global.topojson.mesh(atlas, atlas.objects.countries, function (a, b) {
         return a !== b;
       });
@@ -471,43 +511,131 @@
     }
   };
 
+  function informScoreToColor(score, alpha) {
+    var val = Number(score);
+    var a = alpha !== undefined ? alpha : 1;
+    if (!Number.isFinite(val)) return a < 1 ? "rgba(18, 35, 56, " + a + ")" : "#122338";
+    if (val >= 6.5) return a < 1 ? "rgba(185, 28, 28, " + a + ")" : "#991B1B";     // Very High
+    if (val >= 5.0) return a < 1 ? "rgba(234, 88, 12, " + a + ")" : "#C2410C";     // High
+    if (val >= 3.5) return a < 1 ? "rgba(202, 138, 4, " + a + ")" : "#A16207";     // Medium
+    if (val >= 2.0) return a < 1 ? "rgba(22, 163, 74, " + a + ")" : "#166534";     // Low
+    return a < 1 ? "rgba(15, 118, 110, " + a + ")" : "#115E59";                     // Very Low
+  }
+
+  AegisGlobeCanvas.prototype._resolveInformCountryScore = function (feature) {
+    if (!this.informOverlay || this.informOverlay.layer === "off" || !this.informOverlay.byNum) {
+      return null;
+    }
+    var entry = feature.num ? this.informOverlay.byNum[feature.num] : null;
+    if (!entry) return null;
+    var key = this.informOverlay.layer;
+    var val = entry[key];
+    return Number.isFinite(Number(val)) ? Number(val) : null;
+  };
+
+  AegisGlobeCanvas.prototype._paintEarthTexture = function () {
+    if (!this.earthTexCtx || !this.earthTexCanvas) return;
+    var ctx = this.earthTexCtx;
+    var w = this.earthTexCanvas.width;
+    var h = this.earthTexCanvas.height;
+    ctx.fillStyle = "#081220";
+    ctx.fillRect(0, 0, w, h);
+
+    var drawRing = function (ring) {
+      if (!ring || ring.length < 3) return;
+      ctx.beginPath();
+      for (var j = 0; j < ring.length; j++) {
+        var lon = ring[j][0];
+        var lat = ring[j][1];
+        var px = ((lon + 180) / 360) * w;
+        var py = ((90 - lat) / 180) * h;
+        if (j === 0 || Math.abs(lon - ring[j - 1][0]) > 180) {
+          ctx.moveTo(px, py);
+        } else {
+          ctx.lineTo(px, py);
+        }
+      }
+      ctx.closePath();
+      ctx.fill();
+    };
+
+    ctx.fillStyle = "#122338";
+    for (var i = 0; i < this.landPolygons.length; i++) {
+      drawRing(this.landPolygons[i]);
+    }
+
+    var shaded = 0;
+    if (this.informOverlay && this.informOverlay.layer !== "off" && this.countryFeatures.length > 0) {
+      for (var ci = 0; ci < this.countryFeatures.length; ci++) {
+        var cf = this.countryFeatures[ci];
+        var score = this._resolveInformCountryScore(cf);
+        if (score === null) continue;
+        shaded++;
+        ctx.fillStyle = informScoreToColor(score, 0.88);
+        for (var r = 0; r < cf.rings.length; r++) {
+          drawRing(cf.rings[r]);
+        }
+      }
+    }
+    this.informOverlay.shadedCountries = shaded;
+
+    if (this.earthTexture) {
+      this.earthTexture.needsUpdate = true;
+    }
+  };
+
+  AegisGlobeCanvas.prototype.setInformOverlay = function (informData, layerKey) {
+    var validLayers = { off: true, risk: true, hazard: true, vulnerability: true, coping: true };
+    var nextLayer = validLayers[layerKey] ? layerKey : "off";
+    var byNum = {};
+    if (informData && informData.countries) {
+      var codes = Object.keys(informData.countries);
+      for (var i = 0; i < codes.length; i++) {
+        var entry = informData.countries[codes[i]];
+        if (entry && entry.num) {
+          byNum[String(entry.num).padStart(3, "0")] = entry;
+        }
+      }
+    }
+    this.informOverlay = {
+      layer: nextLayer,
+      data: informData || null,
+      byNum: byNum,
+      shadedCountries: 0
+    };
+    if (this.mode === "webgl") {
+      this._paintEarthTexture();
+    } else {
+      // Count matched countries for 2D mode telemetry immediately
+      var cnt = 0;
+      if (nextLayer !== "off") {
+        for (var j = 0; j < this.countryFeatures.length; j++) {
+          if (this._resolveInformCountryScore(this.countryFeatures[j]) !== null) cnt++;
+        }
+      }
+      this.informOverlay.shadedCountries = cnt;
+    }
+  };
+
+  AegisGlobeCanvas.prototype.getInformOverlayState = function () {
+    return {
+      layer: this.informOverlay ? this.informOverlay.layer : "off",
+      shadedCountries: this.informOverlay ? this.informOverlay.shadedCountries : 0
+    };
+  };
+
   AegisGlobeCanvas.prototype._applyAtlasToScene = function () {
-    if (this.mode !== "webgl" || !global.THREE || !this.scene) return;
+    if (this.mode !== "webgl" || !global.THREE || !this.scene) {
+      if (this.informOverlay && this.informOverlay.layer !== "off") {
+        this.setInformOverlay(this.informOverlay.data, this.informOverlay.layer);
+      }
+      return;
+    }
     var THREE = global.THREE;
 
-    // 1. Paint crisp continent land-fill onto Earth CanvasTexture
+    // 1. Paint crisp continent land-fill (and optional INFORM choropleth) onto Earth CanvasTexture
     if (this.earthTexCtx && this.landPolygons.length > 0) {
-      var ctx = this.earthTexCtx;
-      var w = this.earthTexCanvas.width;
-      var h = this.earthTexCanvas.height;
-      ctx.fillStyle = "#081220";
-      ctx.fillRect(0, 0, w, h);
-
-      ctx.fillStyle = "#122338";
-      ctx.strokeStyle = "#1E3A5F";
-      ctx.lineWidth = 1.1;
-
-      for (var i = 0; i < this.landPolygons.length; i++) {
-        var ring = this.landPolygons[i];
-        if (!ring || ring.length < 3) continue;
-        ctx.beginPath();
-        for (var j = 0; j < ring.length; j++) {
-          var lon = ring[j][0];
-          var lat = ring[j][1];
-          var px = ((lon + 180) / 360) * w;
-          var py = ((90 - lat) / 180) * h;
-          if (j === 0) {
-            ctx.moveTo(px, py);
-          } else if (Math.abs(lon - ring[j - 1][0]) > 180) {
-            ctx.moveTo(px, py);
-          } else {
-            ctx.lineTo(px, py);
-          }
-        }
-        ctx.closePath();
-        ctx.fill();
-      }
-      this.earthTexture.needsUpdate = true;
+      this._paintEarthTexture();
     }
 
     // 2. Add 3D vector coastline & country border LineSegments
@@ -1088,7 +1216,7 @@
       }
     }
 
-    // Landmasses & Coastlines across wrapped worlds for seamless antimeridian continuity
+    // Landmasses & Optional INFORM Choropleth across wrapped worlds for seamless antimeridian continuity
     if (this.landPolygons.length > 0) {
       ctx.fillStyle = "#112136";
       for (var o = 0; o < worldOffsets.length; o++) {
@@ -1109,6 +1237,36 @@
           ctx.fill();
         }
       }
+    }
+
+    if (this.informOverlay && this.informOverlay.layer !== "off" && this.countryFeatures.length > 0) {
+      var shaded2d = 0;
+      for (var cfIdx = 0; cfIdx < this.countryFeatures.length; cfIdx++) {
+        var cfItem = this.countryFeatures[cfIdx];
+        var cfScore = this._resolveInformCountryScore(cfItem);
+        if (cfScore === null) continue;
+        shaded2d++;
+        ctx.fillStyle = informScoreToColor(cfScore, 0.72);
+        for (var ow = 0; ow < worldOffsets.length; ow++) {
+          var offW = worldOffsets[ow];
+          for (var rIdx = 0; rIdx < cfItem.rings.length; rIdx++) {
+            var rPts = cfItem.rings[rIdx];
+            ctx.beginPath();
+            for (var pIdx = 0; pIdx < rPts.length; pIdx++) {
+              var rx = toX(rPts[pIdx][0], offW);
+              var ry = toY(rPts[pIdx][1]);
+              if (pIdx === 0 || Math.abs(rPts[pIdx][0] - rPts[pIdx - 1][0]) > 180) {
+                ctx.moveTo(rx, ry);
+              } else {
+                ctx.lineTo(rx, ry);
+              }
+            }
+            ctx.closePath();
+            ctx.fill();
+          }
+        }
+      }
+      this.informOverlay.shadedCountries = shaded2d;
     }
 
     if (this.coastSegments.length > 0) {

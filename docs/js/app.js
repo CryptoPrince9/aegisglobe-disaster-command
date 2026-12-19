@@ -33,6 +33,8 @@
     },
     currentBrief: null,
     briefTab: "markdown",
+    informData: null,
+    informLayer: "off",
     showAllStream: false
   };
 
@@ -347,6 +349,17 @@
     if (showDistance && Number.isFinite(Number(ev.distance_km))) {
       meta.appendChild(el("span", "", ev.distance_km.toFixed(1) + " km away"));
     }
+    if (ev.population_exposed > 0) {
+      meta.appendChild(el("span", "", formatNumber(ev.population_exposed) + " exposed"));
+    }
+    var inf = DC.lookupInform ? DC.lookupInform(ev.country) : null;
+    if (inf && Number.isFinite(Number(inf.risk))) {
+      var infCls = inf.risk >= 6.5 ? "inform-vhigh"
+        : (inf.risk >= 5.0 ? "inform-high"
+          : (inf.risk >= 3.5 ? "inform-med"
+            : (inf.risk >= 2.0 ? "inform-low" : "inform-vlow")));
+      meta.appendChild(el("span", "inform-pill " + infCls, "INFORM " + Number(inf.risk).toFixed(1)));
+    }
     if (ev.magnitude_or_metric) {
       meta.appendChild(el("span", "", ev.magnitude_or_metric));
     }
@@ -453,7 +466,41 @@
     $("inspector-metric").textContent = hazard.magnitude_or_metric || "—";
     $("inspector-exposure").textContent = hazard.population_exposed > 0 ? formatNumber(hazard.population_exposed) + " est." : "—";
     $("inspector-location").textContent = (hazard.country || "Global") + " / " + (hazard.region || "Global");
-    $("inspector-glide").textContent = hazard.glide_id || "—";
+
+    var glideEl = $("inspector-glide");
+    if (glideEl) {
+      glideEl.innerHTML = "";
+      var rawGlide = String(hazard.glide_id || "").trim().toUpperCase();
+      if (DC.isValidGlideId && DC.isValidGlideId(rawGlide)) {
+        var ochaUrl = DC.ochaGlideUrl(rawGlide, hazard.source_url);
+        if (ochaUrl && /^https?:\/\//i.test(ochaUrl)) {
+          var gLink = document.createElement("a");
+          gLink.id = "inspector-glide-link";
+          gLink.className = "glide-inline-link";
+          gLink.href = ochaUrl;
+          gLink.target = "_blank";
+          gLink.rel = "noopener noreferrer";
+          gLink.textContent = rawGlide + " (OCHA ↗)";
+          glideEl.appendChild(gLink);
+        } else {
+          glideEl.textContent = rawGlide;
+        }
+      } else {
+        glideEl.textContent = "—";
+      }
+    }
+
+    var informEl = $("inspector-inform");
+    if (informEl) {
+      var hInf = DC.lookupInform ? DC.lookupInform(hazard.country) : null;
+      if (hInf && Number.isFinite(Number(hInf.risk))) {
+        informEl.textContent = Number(hInf.risk).toFixed(1) + "/10 " + hInf.class +
+          " (HA " + Number(hInf.hazard).toFixed(1) + " · VU " + Number(hInf.vulnerability).toFixed(1) + " · CC " + Number(hInf.coping).toFixed(1) + ")";
+      } else {
+        informEl.textContent = "—";
+      }
+    }
+
     $("inspector-source").textContent = hazard.source_name + " (" + hazard.source_type + ")";
     $("inspector-published").textContent = formatUtcShort(hazard.published_at);
 
@@ -496,7 +543,8 @@
     }
   }
 
-  function renderWatchlist() {
+  function renderWatchlist(options) {
+    var opts = options || {};
     var listEl = $("watchlist-cards");
     var badge = $("watchlist-count-badge");
     if (!listEl || !badge) return;
@@ -543,7 +591,9 @@
       listEl.appendChild(item);
     });
 
-    checkWatchlistSiren(evaluated);
+    if (!opts.suppressSiren) {
+      checkWatchlistSiren(evaluated);
+    }
   }
 
   function syncGuardControlsUI() {
@@ -707,7 +757,7 @@
       appState.proximity = prox;
       updateProximityBanner(prox);
     }
-    renderWatchlist();
+    renderWatchlist({ suppressSiren: true });
   }
 
   function openChecklistsModal(initialSubcat) {
@@ -789,11 +839,13 @@
       : JSON.stringify(appState.currentBrief.json, null, 2);
   }
 
-  async function refreshTelemetry(isManualSync) {
+  async function refreshTelemetry(isManualSync, options) {
     var dot = $("sync-status-dot");
     if (dot) dot.classList.add("is-syncing");
 
-    var data = isManualSync ? await DC.syncNow() : await DC.loadHazards();
+    var data = isManualSync
+      ? await DC.syncNow()
+      : await DC.loadHazards(options || {});
     appState.allHazards = data.hazards || [];
     appState.feeds = data.feeds || [];
     appState.syncedAt = data.syncedAt || "";
@@ -1155,6 +1207,14 @@
       showToast("Cleared GPS beacon");
     });
 
+    // INFORM Risk Index Globe Choropleth Selector
+    var informSel = $("inform-layer-select");
+    if (informSel) {
+      informSel.addEventListener("change", function (e) {
+        applyInformOverlayLayer(e.target.value);
+      });
+    }
+
     // Brief Export
     $("btn-export-brief").addEventListener("click", openBriefModal);
     $("brief-tab-md").addEventListener("click", function () {
@@ -1240,6 +1300,27 @@
     });
   }
 
+  function applyInformOverlayLayer(layerKey) {
+    var labels = {
+      risk: "INFORM OVERALL RISK (0–10)",
+      hazard: "INFORM HAZARD & EXPOSURE (0–10)",
+      vulnerability: "INFORM VULNERABILITY (0–10)",
+      coping: "INFORM LACK OF COPING (0–10)"
+    };
+    appState.informLayer = labels[layerKey] ? layerKey : "off";
+    if (globe && typeof globe.setInformOverlay === "function") {
+      globe.setInformOverlay(appState.informData, appState.informLayer);
+    }
+    var legendBar = $("inform-legend-bar");
+    var legendTitle = $("inform-legend-title");
+    if (legendBar) {
+      legendBar.hidden = appState.informLayer === "off";
+    }
+    if (legendTitle && labels[appState.informLayer]) {
+      legendTitle.textContent = labels[appState.informLayer];
+    }
+  }
+
   async function init() {
     populatePresetsAndTaxonomy();
     syncGuardControlsUI();
@@ -1259,6 +1340,7 @@
     Share.initAdFootnote($("ad-footnote-slot"));
 
     await DC.loadChecklists();
+    appState.informData = await DC.loadInformData();
     await refreshTelemetry(false);
     setMode("citizen");
     updateZoomReadout();
@@ -1279,7 +1361,8 @@
       setMode: setMode,
       applyUserLocation: applyUserLocation,
       openEmergencyAlert: openEmergencyAlert,
-      dismissEmergencyAlert: dismissEmergencyAlert
+      dismissEmergencyAlert: dismissEmergencyAlert,
+      reloadFromNativeCache: function () { return refreshTelemetry(false, { useNativeCacheOnly: true }); }
     };
   }
 

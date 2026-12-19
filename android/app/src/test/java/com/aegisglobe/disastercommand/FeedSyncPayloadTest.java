@@ -32,6 +32,7 @@ public class FeedSyncPayloadTest {
                 + "  \"severity_score\":68,"
                 + "  \"radius_km\":80.0,"
                 + "  \"magnitude_or_metric\":\"M 5.4\","
+                + "  \"population_exposed\":145000,"
                 + "  \"country\":\"Japan\","
                 + "  \"region\":\"East Asia\","
                 + "  \"source_name\":\"USGS\","
@@ -52,6 +53,7 @@ public class FeedSyncPayloadTest {
         assertNotNull(result);
         assertEquals("2026-12-09T12:00:00Z", result.syncedAt);
         assertEquals(1, result.hazards.size());
+        assertEquals(145000, result.hazards.get(0).populationExposed);
         assertEquals("LIVE", result.hazards.get(0).provenance);
 
         JSONArray feeds = new JSONArray(result.feedsJson);
@@ -69,6 +71,7 @@ public class FeedSyncPayloadTest {
                 .lon(31.2)
                 .severity("orange")
                 .severityScore(70)
+                .populationExposed(25000)
                 .sourceName("USGS")
                 .sourceType("official_hazard")
                 .provenance("LIVE")
@@ -83,6 +86,7 @@ public class FeedSyncPayloadTest {
         assertEquals("2026-12-09T12:05:00Z", liveRoot.getString("synced_at"));
         assertEquals(1, liveRoot.getInt("count"));
         assertEquals("LIVE", liveRoot.getJSONArray("hazards").getJSONObject(0).getString("provenance"));
+        assertEquals(25000, liveRoot.getJSONArray("hazards").getJSONObject(0).getInt("population_exposed"));
         assertEquals(1, liveRoot.getJSONArray("feeds").length());
         assertEquals("OK", liveRoot.getJSONArray("feeds").getJSONObject(0).getString("status"));
 

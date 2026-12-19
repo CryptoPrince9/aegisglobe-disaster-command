@@ -119,6 +119,16 @@
           <span class="legend-sep">·</span>
           <span id="globe-zoom-readout" class="tabular">INIT</span>
         </div>
+
+        <!-- Floating INFORM Risk Choropleth Scale Legend (Visible when INFORM layer active) -->
+        <div id="inform-legend-bar" class="inform-legend-bar" aria-label="INFORM Risk Index Scale" hidden>
+          <span id="inform-legend-title" class="inform-legend-title">INFORM RISK (0–10)</span>
+          <span class="inform-swatch" style="background:#115E59"></span><span>V.Low</span>
+          <span class="inform-swatch" style="background:#166534"></span><span>Low</span>
+          <span class="inform-swatch" style="background:#A16207"></span><span>Med</span>
+          <span class="inform-swatch" style="background:#C2410C"></span><span>High</span>
+          <span class="inform-swatch" style="background:#991B1B"></span><span>V.High</span>
+        </div>
       </section>
 
       <!-- Left Tactical Panel (Desktop Docked / Mobile Bottom Sheet) -->
@@ -308,6 +318,17 @@
                   <option value="all">All Verified Feeds</option>
                 </select>
               </div>
+
+              <div class="field-group">
+                <label class="field-label" for="inform-layer-select">INFORM Risk Index Layer (EU DRMKC)</label>
+                <select id="inform-layer-select" class="input-control" aria-label="INFORM Risk Index Globe Layer">
+                  <option value="off" selected>Off (Default Tactical Globe)</option>
+                  <option value="risk">Overall INFORM Risk (0–10)</option>
+                  <option value="hazard">Hazard &amp; Exposure (HA)</option>
+                  <option value="vulnerability">Vulnerability (VU)</option>
+                  <option value="coping">Lack of Coping Capacity (CC)</option>
+                </select>
+              </div>
             </div>
 
             <!-- 28 Subcategory Expandable Taxonomy Tree -->
@@ -391,6 +412,7 @@
                 <h2>Active Incident Stream</h2>
                 <select id="consultant-sort-select" class="input-control compact-select" aria-label="Sort Incidents">
                   <option value="severity">Severity</option>
+                  <option value="risk_priority">Risk-Weighted (INFORM)</option>
                   <option value="newest">Newest</option>
                   <option value="distance">Distance</option>
                 </select>
@@ -447,8 +469,12 @@
               <dd id="inspector-location">—</dd>
             </div>
             <div>
-              <dt>GLIDE ID</dt>
+              <dt>GLIDE / OCHA ID</dt>
               <dd id="inspector-glide" class="tabular">—</dd>
+            </div>
+            <div>
+              <dt>INFORM Risk Index</dt>
+              <dd id="inspector-inform" class="tabular">—</dd>
             </div>
             <div>
               <dt>Source Feed</dt>

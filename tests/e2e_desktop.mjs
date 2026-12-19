@@ -36,7 +36,7 @@ function getFreePort() {
   });
 }
 
-async function waitForHealth(baseUrl, timeoutMs = 15000) {
+async function waitForHealth(baseUrl, timeoutMs = 60000) {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     try {
@@ -56,6 +56,7 @@ async function waitForHealth(baseUrl, timeoutMs = 15000) {
 function startServer(port, dbPath) {
   const env = {
     ...process.env,
+    PYTHONUNBUFFERED: "1",
     AEGISGLOBE_DISABLE_BG_SYNC: "1",
     AEGISGLOBE_DB_PATH: dbPath
   };
@@ -280,15 +281,40 @@ async function runDesktopSuite(browser, baseUrl) {
   assert.equal(antimeridianCheck.ok2d, true, "2D Canvas fallback must project antimeridian coordinates cleanly");
   assert.equal(antimeridianCheck.resizeCalls, 1, "Toggling 2d/webgl renderer modes must not leak window resize listeners");
 
-  // 4. Consultant Situation Brief Export (Markdown + JSON)
+  // 4. INFORM Risk Index Globe Choropleth, Risk-Weighted Sort & Consultant Situation Brief Export (Markdown + JSON)
+  await page.selectOption("#inform-layer-select", "risk");
+  await page.waitForFunction(() => window.__aegisApp.getGlobe().getInformOverlayState().layer === "risk");
+  const informWebglState = await page.evaluate(() => ({
+    overlay: window.__aegisApp.getGlobe().getInformOverlayState(),
+    legendVisible: !document.getElementById("inform-legend-bar").hidden,
+    informCount: Object.keys(window.AegisDataClient.getState().inform?.countries || {}).length
+  }));
+  assert.ok(informWebglState.informCount >= 180, `Expected >=180 INFORM countries loaded, got ${informWebglState.informCount}`);
+  assert.equal(informWebglState.overlay.layer, "risk", "INFORM risk choropleth layer must activate");
+  assert.ok(informWebglState.overlay.shadedCountries >= 150, `Expected >=150 shaded country polygons, got ${informWebglState.overlay.shadedCountries}`);
+  assert.equal(informWebglState.legendVisible, true, "INFORM legend bar must show when overlay is active");
+
+  // Verify Risk-Weighted (INFORM) sort mode works cleanly and 2D mode preserves INFORM shading
+  await page.selectOption("#consultant-sort-select", "risk_priority");
+  await page.evaluate(() => window.__aegisApp.getGlobe().setRendererMode("2d"));
+  const inform2dState = await page.evaluate(() => window.__aegisApp.getGlobe().getInformOverlayState());
+  assert.equal(inform2dState.layer, "risk", "2D fallback must preserve INFORM overlay layer");
+  assert.ok(inform2dState.shadedCountries >= 150, "2D fallback must shade >=150 INFORM country polygons");
+  await page.evaluate(() => window.__aegisApp.getGlobe().setRendererMode("webgl"));
+  await page.selectOption("#inform-layer-select", "off");
+  await page.selectOption("#consultant-sort-select", "severity");
+
   await page.click("#btn-export-brief");
   await page.waitForSelector("#brief-modal:not([hidden])");
   const mdBrief = await page.inputValue("#brief-preview-text");
   assert.ok(mdBrief.includes("# AegisGlobe Executive Situation Brief"), "Brief Markdown header expected");
   assert.ok(mdBrief.includes("## Priority Incidents"), "Brief Priority Incidents section expected");
+  assert.ok(mdBrief.includes("INFORM"), "Brief Markdown must include INFORM Risk context");
+  assert.ok(mdBrief.includes("## Humanitarian GLIDE & Exposure Cross-Reference"), "Brief Markdown must include Humanitarian GLIDE & Exposure Cross-Reference table");
   await page.click("#brief-tab-json");
   const jsonBrief = JSON.parse(await page.inputValue("#brief-preview-text"));
   assert.ok(jsonBrief.total > 0 && Array.isArray(jsonBrief.top_hazards), "JSON brief payload must contain top_hazards");
+  assert.ok(jsonBrief.inform_release && typeof jsonBrief.exposure_total === "number", "JSON brief must contain inform_release and exposure_total");
   await page.click("#brief-modal .modal-close");
 
   // 5. GPS Simulator -> Full-Screen Alert + Siren Audio + WhatsApp/Telegram Share + Dismiss

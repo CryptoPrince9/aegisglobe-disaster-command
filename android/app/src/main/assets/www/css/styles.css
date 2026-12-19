@@ -1466,6 +1466,64 @@ button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible
   }
 }
 
+/* INFORM Risk Index Choropleth Legend & Badges */
+.inform-legend-bar {
+  position: absolute;
+  left: 50%;
+  bottom: 44px;
+  transform: translateX(-50%);
+  z-index: 15;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: rgba(7, 11, 18, 0.9);
+  border: 1px solid var(--border-subtle);
+  font-size: 10.5px;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.inform-legend-bar[hidden] {
+  display: none;
+}
+
+.inform-legend-title {
+  font-weight: 700;
+  color: var(--dom-natural);
+  margin-right: 4px;
+}
+
+.inform-swatch {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+}
+
+.inform-pill {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 4px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+.inform-pill.inform-vhigh { background: rgba(153, 27, 27, 0.35); color: #FCA5A5; }
+.inform-pill.inform-high { background: rgba(194, 65, 12, 0.32); color: #FDBA74; }
+.inform-pill.inform-med { background: rgba(161, 98, 7, 0.32); color: #FDE047; }
+.inform-pill.inform-low { background: rgba(22, 101, 52, 0.32); color: #86EFAC; }
+.inform-pill.inform-vlow { background: rgba(17, 94, 89, 0.35); color: #5EEAD4; }
+
+.glide-inline-link {
+  color: var(--dom-natural);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.001ms !important;

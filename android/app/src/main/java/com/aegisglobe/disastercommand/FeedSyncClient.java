@@ -162,6 +162,7 @@ public final class FeedSyncClient {
                     obj.put("severity_score", h.severityScore);
                     obj.put("radius_km", h.radiusKm);
                     obj.put("magnitude_or_metric", h.magnitudeOrMetric);
+                    obj.put("population_exposed", h.populationExposed);
                     obj.put("country", h.country);
                     obj.put("region", h.region);
                     obj.put("source_name", h.sourceName);
@@ -276,6 +277,7 @@ public final class FeedSyncClient {
                         .severityScore(o.optInt("severity_score", 25))
                         .radiusKm(o.optDouble("radius_km", 50.0))
                         .magnitudeOrMetric(o.optString("magnitude_or_metric", ""))
+                        .populationExposed(Math.max(0, o.optInt("population_exposed", 0)))
                         .country(o.optString("country", ""))
                         .region(o.optString("region", ""))
                         .sourceName(o.optString("source_name", ""))

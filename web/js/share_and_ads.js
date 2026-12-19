@@ -156,48 +156,127 @@
     var title = opts.title || "AegisGlobe Executive Situation Brief";
     var maxItems = Math.max(1, Math.min(100, Number(opts.maxItems || 12)));
     var generatedAt = new Date().toISOString().slice(0, 19) + "Z";
+    var DC = global.AegisDataClient;
+    var informState = DC && DC.getState ? DC.getState().inform : null;
+    var informRelease = (informState && informState.release) ? informState.release : "INFORM Risk Index";
 
-    var counts = global.AegisDataClient
-      ? global.AegisDataClient.computeCounts(items)
+    var counts = DC
+      ? DC.computeCounts(items)
       : { total: items.length, natural: 0, non_natural: 0, red: 0, orange: 0, yellow: 0, green: 0 };
 
     var top = items.slice(0, maxItems);
     var okFeeds = feedList.filter(function (f) { return f.status === "OK"; }).length;
     var errFeeds = feedList.filter(function (f) { return f.status !== "OK"; }).map(function (f) { return f.feed_id; });
 
+    var reliefwebUrlByGlide = {};
+    var nonGlideExposure = 0;
+    var maxExposureByGlide = {};
+    var glideSet = {};
+    for (var allIdx = 0; allIdx < items.length; allIdx++) {
+      var cur = items[allIdx];
+      var pCount = Math.max(0, Number(cur.population_exposed || 0));
+      var rawG = String(cur.glide_id || "").trim().toUpperCase();
+      if (DC && DC.isValidGlideId && DC.isValidGlideId(rawG)) {
+        glideSet[rawG] = true;
+        if (pCount > (maxExposureByGlide[rawG] || 0)) {
+          maxExposureByGlide[rawG] = pCount;
+        }
+        if (/^https?:\/\/reliefweb\.int\//i.test(String(cur.source_url || "")) && !reliefwebUrlByGlide[rawG]) {
+          reliefwebUrlByGlide[rawG] = String(cur.source_url).trim();
+        }
+      } else {
+        nonGlideExposure += pCount;
+      }
+    }
+    var exposureTotal = nonGlideExposure;
+    var glideKeys = Object.keys(maxExposureByGlide);
+    for (var gk = 0; gk < glideKeys.length; gk++) {
+      exposureTotal += maxExposureByGlide[glideKeys[gk]];
+    }
+    var glideCount = Object.keys(glideSet).length;
+
     var mdLines = [
       "# " + title,
       "**Generated:** " + generatedAt + " UTC  ",
       "**Active Hazards:** " + counts.total + " (Natural: " + counts.natural + " | Non-Natural: " + counts.non_natural + ")  ",
       "**Severity Triage:** Red: " + counts.red + " | Orange: " + counts.orange + " | Yellow: " + counts.yellow + " | Green: " + counts.green + "  ",
+      "**Humanitarian Context:** " + informRelease + " | GLIDE-Tracked Crises: " + glideCount + " | Reported Exposure: " + exposureTotal.toLocaleString("en-US") + "  ",
       "**Feed Telemetry:** " + okFeeds + "/" + feedList.length + " OK" + (errFeeds.length ? " (Degraded/Cached: " + errFeeds.join(", ") + ")" : ""),
       "",
       "## Priority Incidents"
     ];
+
+    var enrichedTop = [];
+    var xrefRows = [];
 
     if (top.length === 0) {
       mdLines.push("_No active hazards matching the current operational filter._");
     } else {
       for (var i = 0; i < top.length; i++) {
         var ev = top[i];
-        var glide = ev.glide_id ? " | GLIDE: `" + ev.glide_id + "`" : "";
+        var gNorm = String(ev.glide_id || "").trim().toUpperCase();
+        var validG = (DC && DC.isValidGlideId && DC.isValidGlideId(gNorm)) ? gNorm : "";
+        var ochaUrl = (validG && DC && DC.ochaGlideUrl) ? DC.ochaGlideUrl(validG, reliefwebUrlByGlide[validG] || "") : "";
+        var pop = Math.max(0, Number(ev.population_exposed || 0));
+        var inf = (DC && DC.lookupInform) ? DC.lookupInform(ev.country) : null;
+        var priority = (DC && DC.computeRiskPriority) ? DC.computeRiskPriority(ev) : Number(ev.severity_score || 0);
+
+        enrichedTop.push(Object.assign({}, ev, {
+          ocha_glide_url: ochaUrl,
+          inform: inf,
+          risk_weighted_priority: priority
+        }));
+
         var metric = ev.magnitude_or_metric ? " (" + ev.magnitude_or_metric + ")" : "";
+        var expStr = pop > 0 ? " | Exposed: **" + pop.toLocaleString("en-US") + "**" : "";
+        var infStr = inf
+          ? (" | INFORM: **" + Number(inf.risk).toFixed(1) + "/10** (" + inf.class +
+             ", HA " + Number(inf.hazard).toFixed(1) + " / VU " + Number(inf.vulnerability).toFixed(1) + " / CC " + Number(inf.coping).toFixed(1) + ")")
+          : "";
+        var glideStr = (validG && ochaUrl) ? (" | GLIDE: [`" + validG + "`](" + ochaUrl + ")") : "";
+
         mdLines.push(
           (i + 1) + ". **[" + String(ev.severity || "green").toUpperCase() + "] " + ev.title + "**" + metric +
           " — " + (ev.country || "Global") + " (" + (ev.region || "Global") + ") | Source: " +
-          (ev.source_name || "Unknown") + " [" + (ev.provenance || "LIVE") + "]" + glide
+          (ev.source_name || "Unknown") + " [" + (ev.provenance || "LIVE") + "]" + expStr + infStr + glideStr
         );
+
+        if (validG || pop > 0 || inf) {
+          var safeTitle = String(ev.title || "").replace(/\|/g, "/").trim();
+          var safeCountry = String(ev.country || "Global").replace(/\|/g, "/").trim();
+          var popCell = pop > 0 ? pop.toLocaleString("en-US") : "—";
+          var gCell = (validG && ochaUrl) ? ("[`" + validG + "`](" + ochaUrl + ")") : "—";
+          var infCell = inf ? (Number(inf.risk).toFixed(1) + " (" + inf.class + ")") : "—";
+          xrefRows.push(
+            "| " + safeTitle + " | " + safeCountry + " | " + String(ev.severity || "green").toUpperCase() +
+            " | " + popCell + " | " + gCell + " | " + infCell + " | " + priority.toFixed(1) + " |"
+          );
+        }
+      }
+    }
+
+    if (xrefRows.length > 0) {
+      mdLines.push("");
+      mdLines.push("## Humanitarian GLIDE & Exposure Cross-Reference");
+      mdLines.push("| Incident | Country | Severity | Exposed Pop. | GLIDE / OCHA Link | INFORM Risk | Priority |");
+      mdLines.push("| --- | --- | --- | ---: | --- | --- | ---: |");
+      for (var r = 0; r < xrefRows.length; r++) {
+        mdLines.push(xrefRows[r]);
       }
     }
 
     var shareLines = [
       "AEGISGLOBE SITUATION BRIEF (" + generatedAt + ")",
       "Active: " + counts.total + " | Red: " + counts.red + " | Orange: " + counts.orange +
-        " | Natural: " + counts.natural + " | Non-Natural: " + counts.non_natural
+        " | GLIDE: " + glideCount + " | Exposed: " + exposureTotal.toLocaleString("en-US")
     ];
-    for (var j = 0; j < Math.min(5, top.length); j++) {
-      var s = top[j];
-      shareLines.push("- [" + String(s.severity || "green").toUpperCase() + "] " + s.title + " (" + (s.country || "Global") + ") [" + (s.source_name || "Unknown") + "]");
+    for (var j = 0; j < Math.min(5, enrichedTop.length); j++) {
+      var s = enrichedTop[j];
+      var sParts = ["- [" + String(s.severity || "green").toUpperCase() + "] " + s.title + " (" + (s.country || "Global") + ") [" + (s.source_name || "Unknown") + "]"];
+      if (s.population_exposed > 0) sParts.push("Exposed: " + Number(s.population_exposed).toLocaleString("en-US"));
+      if (s.inform) sParts.push("INFORM " + Number(s.inform.risk).toFixed(1));
+      if (s.glide_id && DC && DC.isValidGlideId && DC.isValidGlideId(s.glide_id)) sParts.push("GLIDE " + s.glide_id);
+      shareLines.push(sParts.join(" | "));
     }
 
     return {
@@ -205,9 +284,12 @@
       share_text: shareLines.join("\n"),
       json: {
         generated_at: generatedAt,
+        inform_release: informRelease,
         total: counts.total,
+        exposure_total: exposureTotal,
+        glide_count: glideCount,
         counts: counts,
-        top_hazards: top,
+        top_hazards: enrichedTop,
         feeds: feedList
       }
     };
@@ -311,8 +393,8 @@
         return;
       }
       var unitId = cfg.aads_unit_id ? String(cfg.aads_unit_id).trim() : "";
-      var iframeSrc = cfg.web_aads_iframe_src || (unitId ? ("https://ad.a-ads.com/" + encodeURIComponent(unitId) + "/?size=320x50") : "");
-      if (!iframeSrc) {
+      var iframeSrc = cfg.web_aads_iframe_src ? String(cfg.web_aads_iframe_src).trim() : "";
+      if (!iframeSrc || !/^https:\/\//i.test(iframeSrc)) {
         adSlotEl.hidden = true;
         return;
       }

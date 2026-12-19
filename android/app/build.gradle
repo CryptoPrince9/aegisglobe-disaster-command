@@ -11,8 +11,24 @@ android {
         applicationId 'com.aegisglobe.disastercommand'
         minSdk 24
         targetSdk 34
-        versionCode 4
-        versionName '1.1.1'
+        versionCode 5
+        versionName '1.2.0'
+    }
+
+    buildFeatures {
+        buildConfig true
+    }
+
+    flavorDimensions = ['store']
+    productFlavors {
+        direct {
+            dimension 'store'
+            buildConfigField 'boolean', 'ENABLE_CONTEXTUAL_FOOTER_AD', 'true'
+        }
+        amazon {
+            dimension 'store'
+            buildConfigField 'boolean', 'ENABLE_CONTEXTUAL_FOOTER_AD', 'false'
+        }
     }
 
     buildTypes {

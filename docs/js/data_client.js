@@ -458,12 +458,168 @@
     feeds: [],
     syncedAt: "",
     sourceMode: "offline",
+    inform: null,
+    informByNum: {},
+    informByName: {},
     checklists: Object.assign({}, SURVIVAL_CHECKLISTS),
     categories: {
       natural: NATURAL_CATEGORIES,
       non_natural: NON_NATURAL_CATEGORIES
     }
   };
+
+  var INFORM_COUNTRY_ALIASES = {
+    "united states": "USA", "united states of america": "USA", "us": "USA", "usa": "USA",
+    "united kingdom": "GBR", "uk": "GBR", "great britain": "GBR", "britain": "GBR",
+    "russia": "RUS", "russian federation": "RUS",
+    "iran": "IRN", "iran (islamic republic of)": "IRN",
+    "syria": "SYR", "syrian arab republic": "SYR",
+    "venezuela": "VEN", "venezuela (bolivarian republic of)": "VEN",
+    "bolivia": "BOL", "bolivia (plurinational state of)": "BOL",
+    "tanzania": "TZA", "united republic of tanzania": "TZA",
+    "vietnam": "VNM", "viet nam": "VNM",
+    "south korea": "KOR", "republic of korea": "KOR", "korea, republic of": "KOR",
+    "north korea": "PRK", "democratic people's republic of korea": "PRK",
+    "dr congo": "COD", "drc": "COD", "democratic republic of the congo": "COD", "congo, dem. rep.": "COD",
+    "republic of the congo": "COG", "congo": "COG",
+    "ivory coast": "CIV", "cote d'ivoire": "CIV", "côte d'ivoire": "CIV",
+    "laos": "LAO", "lao pdr": "LAO", "lao people's democratic republic": "LAO",
+    "moldova": "MDA", "republic of moldova": "MDA",
+    "turkey": "TUR", "turkiye": "TUR", "türkiye": "TUR",
+    "czechia": "CZE", "czech republic": "CZE",
+    "eswatini": "SWZ", "swaziland": "SWZ",
+    "myanmar": "MMR", "burma": "MMR",
+    "north macedonia": "MKD", "macedonia": "MKD",
+    "brunei": "BRN", "cape verde": "CPV", "cabo verde": "CPV",
+    "timor-leste": "TLS", "east timor": "TLS",
+    "uae": "ARE", "united arab emirates": "ARE",
+    "central african republic": "CAF", "south sudan": "SSD",
+    "bosnia and herzegovina": "BIH", "dominican republic": "DOM",
+    "palestine": "PSE", "state of palestine": "PSE"
+  };
+
+  function classifyInformScore(score) {
+    var val = Number(score);
+    if (!Number.isFinite(val)) return "Unrated";
+    if (val >= 6.5) return "Very High";
+    if (val >= 5.0) return "High";
+    if (val >= 3.5) return "Medium";
+    if (val >= 2.0) return "Low";
+    return "Very Low";
+  }
+
+  function isValidGlideId(glideId) {
+    var s = String(glideId || "").trim().toUpperCase();
+    if (!s || s === "-" || s === "N/A" || s === "NONE" || s === "NULL") return false;
+    return /^[A-Z]{2}-\d{4}-\d{6}-[A-Z]{3}$/.test(s) || (s.length >= 8 && s.indexOf("-") !== -1 && /\d/.test(s));
+  }
+
+  function ochaGlideUrl(glideId, matchedUrl) {
+    var s = String(glideId || "").trim().toUpperCase();
+    if (!isValidGlideId(s)) return "";
+    var cand = String(matchedUrl || "").trim();
+    if (/^https?:\/\/reliefweb\.int\//i.test(cand)) return cand;
+    return "https://reliefweb.int/disasters?search=" + encodeURIComponent(s);
+  }
+
+  function indexInformDataset(data) {
+    if (!data || !data.countries) return null;
+    var byNum = {};
+    var byName = {};
+    var codes = Object.keys(data.countries);
+    for (var i = 0; i < codes.length; i++) {
+      var iso3 = codes[i].toUpperCase();
+      var entry = Object.assign({ iso3: iso3 }, data.countries[codes[i]]);
+      entry.class = entry.class || classifyInformScore(entry.risk);
+      if (entry.num) {
+        var padded = String(entry.num).padStart(3, "0");
+        byNum[padded] = entry;
+      }
+      if (entry.name) {
+        var low = String(entry.name).trim().toLowerCase();
+        byName[low] = entry;
+        var clean = low.replace(/\([^)]*\)/g, "").replace(/\s+/g, " ").trim();
+        if (clean) byName[clean] = entry;
+      }
+    }
+    var aliasKeys = Object.keys(INFORM_COUNTRY_ALIASES);
+    for (var j = 0; j < aliasKeys.length; j++) {
+      var ak = aliasKeys[j];
+      var code = INFORM_COUNTRY_ALIASES[ak];
+      if (data.countries[code]) {
+        byName[ak] = Object.assign({ iso3: code }, data.countries[code]);
+      }
+    }
+    state.inform = data;
+    state.informByNum = byNum;
+    state.informByName = byName;
+    return data;
+  }
+
+  async function loadInformData() {
+    var urls = ["./data/inform_risk.json"];
+    var isFileProto = Boolean(global.location && global.location.protocol === "file:");
+    if (!isFileProto && !isNativeAndroid()) {
+      urls.push("./api/inform");
+    }
+    for (var i = 0; i < urls.length; i++) {
+      try {
+        var data = await fetchJsonLocalOrRemote(urls[i], { timeoutMs: 5000 });
+        if (data && data.countries && Object.keys(data.countries).length > 0) {
+          return indexInformDataset(data);
+        }
+      } catch (_err) {
+        // Try next source
+      }
+    }
+    return state.inform;
+  }
+
+  function lookupInform(country) {
+    if (!state.inform || !state.inform.countries) return null;
+    var raw = String(country || "").trim();
+    if (!raw) return null;
+    var low = raw.toLowerCase();
+    if (low === "global" || low === "world" || low === "unknown" || low === "simulation") return null;
+
+    var tryOne = function (token) {
+      var t = String(token || "").trim();
+      if (!t) return null;
+      var up = t.toUpperCase();
+      if (up.length === 3 && state.inform.countries[up]) {
+        return Object.assign({ iso3: up }, state.inform.countries[up]);
+      }
+      var tl = t.toLowerCase();
+      if (state.informByName[tl]) return state.informByName[tl];
+      var clean = tl.replace(/\([^)]*\)/g, "").replace(/\s+/g, " ").trim();
+      return state.informByName[clean] || null;
+    };
+
+    var direct = tryOne(raw);
+    if (direct) return direct;
+
+    var parts = raw.split(/[,;/|]+|\band\b/i);
+    var best = null;
+    for (var i = 0; i < parts.length; i++) {
+      var hit = tryOne(parts[i]);
+      if (hit && (!best || Number(hit.risk || 0) > Number(best.risk || 0))) {
+        best = hit;
+      }
+    }
+    return best;
+  }
+
+  function computeRiskPriority(ev) {
+    if (!ev) return 0;
+    var sev = Math.max(0, Math.min(100, Number(ev.severity_score || 0)));
+    var pop = Math.max(0, Number(ev.population_exposed || 0));
+    var expBonus = pop > 0 ? Math.min(15, Math.log10(1 + pop) * 2.2) : 0;
+    var inf = lookupInform(ev.country);
+    var raw = inf && Number.isFinite(Number(inf.risk))
+      ? sev * (0.75 + 0.05 * Math.max(0, Math.min(10, Number(inf.risk)))) + expBonus
+      : sev + expBonus;
+    return Math.round(Math.max(0, Math.min(130, raw)) * 10) / 10;
+  }
 
   var sirenRuntime = {
     active: false,
@@ -709,6 +865,7 @@
   async function loadHazards(options) {
     var opts = options || {};
     var forceRemote = Boolean(opts.forceRemote);
+    var useNativeCacheOnly = Boolean(opts.useNativeCacheOnly);
 
     // 1. Android Native Bridge priority (instant local cache + absolute remote live refresh)
     if (hasNativeBridge()) {
@@ -719,6 +876,14 @@
         nativeData = ingestPayload(parsed, "android_native");
       } catch (_nativeErr) {
         nativeData = null;
+      }
+
+      if (useNativeCacheOnly && nativeData && nativeData.hazards.length > 0) {
+        var hasFeeds = Array.isArray(nativeData.feeds) && nativeData.feeds.length > 0;
+        var mode = hasFeeds ? "android_live_direct" : "android_offline_cache";
+        state.sourceMode = mode;
+        nativeData.sourceMode = mode;
+        return nativeData;
       }
 
       var canTryRemote = !global.navigator || global.navigator.onLine !== false;
@@ -870,6 +1035,11 @@
   function sortHazards(list, sortBy) {
     var mode = sortBy || "severity";
     return list.slice().sort(function (a, b) {
+      if (mode === "risk_priority") {
+        var pa = computeRiskPriority(a);
+        var pb = computeRiskPriority(b);
+        if (pb !== pa) return pb - pa;
+      }
       if (mode === "distance") {
         var da = Number.isFinite(a.distance_km) ? a.distance_km : Infinity;
         var db = Number.isFinite(b.distance_km) ? b.distance_km : Infinity;
@@ -1321,6 +1491,12 @@
     loadHazards: loadHazards,
     syncNow: syncNow,
     loadChecklists: loadChecklists,
+    loadInformData: loadInformData,
+    lookupInform: lookupInform,
+    classifyInformScore: classifyInformScore,
+    computeRiskPriority: computeRiskPriority,
+    isValidGlideId: isValidGlideId,
+    ochaGlideUrl: ochaGlideUrl,
     filterHazards: filterHazards,
     computeCounts: computeCounts,
     evaluateProximity: evaluateProximity,

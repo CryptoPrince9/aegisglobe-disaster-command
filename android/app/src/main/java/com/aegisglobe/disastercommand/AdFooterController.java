@@ -14,17 +14,10 @@ import android.os.Looper;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.ViewGroup;
-import android.webkit.CookieManager;
-import android.webkit.RenderProcessGoneDetail;
-import android.webkit.WebResourceError;
-import android.webkit.WebResourceRequest;
-import android.webkit.WebResourceResponse;
-import android.webkit.WebSettings;
-import android.webkit.WebView;
-import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import android.webkit.WebView;
 
 import org.json.JSONObject;
 
@@ -47,7 +40,7 @@ import java.util.regex.Pattern;
 public final class AdFooterController {
 
     public static final String DEFAULT_REMOTE_CONFIG_URL =
-            "https://cryptoprince9.github.io/aegisglobe-disaster-command/monetization-config.json";
+            FooterAdProvider.defaultRemoteConfigUrl();
     public static final String BUNDLED_CONFIG_ASSET = "www/monetization-config.json";
     public static final String SPONSOR_BAR_TEXT =
             "AegisGlobe Free Tier \u00b7 Real-Time Public Safety Sentinel";
@@ -95,6 +88,9 @@ public final class AdFooterController {
 
     public void loadAndAttach() {
         renderSponsorBar();
+        if (!BuildConfig.ENABLE_CONTEXTUAL_FOOTER_AD || !FooterAdProvider.isEnabled()) {
+            return;
+        }
         executor.execute(new Runnable() {
             @Override
             public void run() {
@@ -115,7 +111,7 @@ public final class AdFooterController {
                     }
                 }
 
-                final AdMode mode = resolveAdMode(effective, online);
+                final AdMode mode = resolveAdMode(effective, online, BuildConfig.ENABLE_CONTEXTUAL_FOOTER_AD);
                 final MonetizationConfig finalCfg = effective;
                 final boolean finalOnline = online;
 
@@ -158,7 +154,8 @@ public final class AdFooterController {
     }
 
     private void applyAdMode(AdMode mode, MonetizationConfig cfg, boolean online) {
-        if (mode == AdMode.AADS_IFRAME || (online && cfg != null && isValidAadsUnitId(cfg.aadsUnitId))) {
+        if (BuildConfig.ENABLE_CONTEXTUAL_FOOTER_AD
+                && (mode == AdMode.AADS_IFRAME || (online && cfg != null && isValidAadsUnitId(cfg.aadsUnitId)))) {
             if (attachAadsSlot(cfg.aadsUnitId)) {
                 return;
             }
@@ -167,86 +164,35 @@ public final class AdFooterController {
     }
 
     private boolean attachAadsSlot(String aadsUnitId) {
-        if (!isValidAadsUnitId(aadsUnitId)) {
+        if (!isValidAadsUnitId(aadsUnitId) || !FooterAdProvider.isEnabled()) {
             return false;
         }
         clearActiveViews();
-        try {
-            WebView wv = new WebView(container.getContext());
-            wv.setBackgroundColor(Color.parseColor("#070B12"));
-            wv.setVerticalScrollBarEnabled(false);
-            wv.setHorizontalScrollBarEnabled(false);
-            WebSettings settings = wv.getSettings();
-            settings.setJavaScriptEnabled(true);
-            settings.setAllowFileAccess(false);
-            settings.setAllowContentAccess(false);
-            settings.setDomStorageEnabled(false);
-            settings.setSupportZoom(false);
-            try {
-                CookieManager cm = CookieManager.getInstance();
-                cm.setAcceptThirdPartyCookies(wv, false);
-            } catch (Throwable ignored) {
+        WebView wv = FooterAdProvider.attachSlot(container, aadsUnitId, new FooterAdProvider.Host() {
+            @Override
+            public void onFallbackToSponsorBar() {
+                fallbackToSponsorBar();
             }
 
-            final String slotUrl = buildAadsSlotUrl(aadsUnitId);
-            wv.setWebViewClient(new WebViewClient() {
-                @Override
-                public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
-                    Uri target = request != null ? request.getUrl() : null;
-                    if (target == null) {
-                        return true;
-                    }
-                    String str = target.toString();
-                    if (str.startsWith("https://ad.a-ads.com/")) {
-                        return false;
-                    }
-                    openExternalUri(container.getContext(), target);
-                    return true;
-                }
+            @Override
+            public void onOpenExternalUri(Context context, Uri uri) {
+                openExternalUri(context, uri);
+            }
 
-                @Override
-                public void onReceivedError(
-                        WebView view,
-                        WebResourceRequest request,
-                        WebResourceError error
-                ) {
-                    if (request == null || request.isForMainFrame()) {
-                        fallbackToSponsorBar();
-                    }
-                }
-
-                @Override
-                public void onReceivedHttpError(
-                        WebView view,
-                        WebResourceRequest request,
-                        WebResourceResponse errorResponse
-                ) {
-                    if ((request == null || request.isForMainFrame())
-                            && (errorResponse == null || errorResponse.getStatusCode() >= 400)) {
-                        fallbackToSponsorBar();
-                    }
-                }
-
-                @Override
-                public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
-                    fallbackToSponsorBar();
-                    return true;
-                }
-            });
-
-            wv.loadUrl(slotUrl);
-            FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(dp(320), dp(50), Gravity.CENTER);
-            container.setBackgroundColor(Color.parseColor("#070B12"));
-            container.addView(wv, lp);
-            activeAadsWebView = wv;
-            return true;
-        } catch (Throwable ignored) {
+            @Override
+            public int dp(int value) {
+                return AdFooterController.this.dp(value);
+            }
+        });
+        if (wv == null) {
             return false;
         }
+        activeAadsWebView = wv;
+        return true;
     }
 
     public static String buildAadsSlotUrl(String aadsUnitId) {
-        return "https://ad.a-ads.com/" + aadsUnitId.trim() + "/?size=320x50";
+        return FooterAdProvider.buildSlotUrl(aadsUnitId);
     }
 
     private void fallbackToSponsorBar() {
@@ -337,7 +283,11 @@ public final class AdFooterController {
     }
 
     public static AdMode resolveAdMode(MonetizationConfig cfg, boolean isOnline) {
-        if (cfg != null && isOnline && isValidAadsUnitId(cfg.aadsUnitId)) {
+        return resolveAdMode(cfg, isOnline, true);
+    }
+
+    public static AdMode resolveAdMode(MonetizationConfig cfg, boolean isOnline, boolean contextualAdsEnabled) {
+        if (contextualAdsEnabled && cfg != null && isOnline && isValidAadsUnitId(cfg.aadsUnitId)) {
             return AdMode.AADS_IFRAME;
         }
         return AdMode.SPONSOR_BAR;

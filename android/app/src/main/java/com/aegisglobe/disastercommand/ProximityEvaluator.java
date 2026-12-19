@@ -79,6 +79,7 @@ public final class ProximityEvaluator {
         public final int severityScore;
         public final double radiusKm;
         public final String magnitudeOrMetric;
+        public final int populationExposed;
         public final String country;
         public final String region;
         public final String sourceName;
@@ -102,6 +103,7 @@ public final class ProximityEvaluator {
             this.severityScore = b.severityScore;
             this.radiusKm = b.radiusKm;
             this.magnitudeOrMetric = b.magnitudeOrMetric;
+            this.populationExposed = b.populationExposed;
             this.country = b.country;
             this.region = b.region;
             this.sourceName = b.sourceName;
@@ -126,6 +128,7 @@ public final class ProximityEvaluator {
             private int severityScore = 20;
             private double radiusKm = 50.0;
             private String magnitudeOrMetric = "";
+            private int populationExposed = 0;
             private String country = "";
             private String region = "";
             private String sourceName = "";
@@ -184,6 +187,11 @@ public final class ProximityEvaluator {
 
             public Builder magnitudeOrMetric(String magnitudeOrMetric) {
                 this.magnitudeOrMetric = magnitudeOrMetric != null ? magnitudeOrMetric.trim() : "";
+                return this;
+            }
+
+            public Builder populationExposed(int populationExposed) {
+                this.populationExposed = Math.max(0, populationExposed);
                 return this;
             }
 

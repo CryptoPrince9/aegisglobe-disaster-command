@@ -27,7 +27,7 @@ import java.util.TimeZone;
 public class HazardDatabaseHelper extends SQLiteOpenHelper {
 
     private static final String DB_NAME = "aegisglobe_command.db";
-    private static final int DB_VERSION = 2;
+    private static final int DB_VERSION = 3;
 
     private static final String TABLE_HAZARDS = "hazards_cache";
     private static final String TABLE_WATCHLIST = "watchlist_locations";
@@ -107,6 +107,7 @@ public class HazardDatabaseHelper extends SQLiteOpenHelper {
                 + "severity_score INTEGER,"
                 + "radius_km REAL,"
                 + "magnitude_or_metric TEXT,"
+                + "population_exposed INTEGER DEFAULT 0,"
                 + "country TEXT,"
                 + "region TEXT,"
                 + "source_name TEXT,"
@@ -156,6 +157,12 @@ public class HazardDatabaseHelper extends SQLiteOpenHelper {
             } catch (Exception ignored) {
             }
         }
+        if (oldVersion < 3) {
+            try {
+                db.execSQL("ALTER TABLE " + TABLE_HAZARDS + " ADD COLUMN population_exposed INTEGER DEFAULT 0");
+            } catch (Exception ignored) {
+            }
+        }
     }
 
     public synchronized void upsertHazards(List<HazardRecord> hazards) {
@@ -193,6 +200,7 @@ public class HazardDatabaseHelper extends SQLiteOpenHelper {
                     cv.put("severity_score", h.severityScore);
                     cv.put("radius_km", h.radiusKm);
                     cv.put("magnitude_or_metric", h.magnitudeOrMetric);
+                    cv.put("population_exposed", Math.max(0, h.populationExposed));
                     cv.put("country", h.country);
                     cv.put("region", h.region);
                     cv.put("source_name", h.sourceName);
@@ -235,7 +243,8 @@ public class HazardDatabaseHelper extends SQLiteOpenHelper {
         try {
             c = db.rawQuery("SELECT id, domain, category, subcategory, title, summary, lat, lon, "
                     + "severity, severity_score, radius_km, magnitude_or_metric, country, region, "
-                    + "source_name, source_type, source_url, glide_id, published_at, provenance, siren_eligible "
+                    + "source_name, source_type, source_url, glide_id, published_at, provenance, siren_eligible, "
+                    + "population_exposed "
                     + "FROM " + TABLE_HAZARDS + " ORDER BY severity_score DESC", null);
             while (c.moveToNext()) {
                 results.add(new HazardRecord.Builder(c.getString(0), c.getString(3), c.getString(4))
@@ -248,6 +257,7 @@ public class HazardDatabaseHelper extends SQLiteOpenHelper {
                         .severityScore(c.getInt(9))
                         .radiusKm(c.getDouble(10))
                         .magnitudeOrMetric(c.getString(11))
+                        .populationExposed(c.getInt(21))
                         .country(c.getString(12))
                         .region(c.getString(13))
                         .sourceName(c.getString(14))

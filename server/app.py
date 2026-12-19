@@ -18,6 +18,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from server.feeds import sync_all_feeds
+from server.inform import load_inform_dataset
 from server.models import FeedStatus, HazardEvent
 from server.store import HazardStore
 from server.taxonomy import NATURAL_CATEGORIES, NON_NATURAL_CATEGORIES, SURVIVAL_CHECKLISTS
@@ -183,7 +184,7 @@ def create_app(
 
     application = FastAPI(
         title="AegisGlobe Global Disasters Command Center",
-        version="1.1.0",
+        version="1.2.0",
         lifespan=lifespan,
     )
     application.state.db_path = resolved_db
@@ -268,6 +269,10 @@ def create_app(
                 "non_natural": NON_NATURAL_CATEGORIES,
             },
         }
+
+    @application.get("/api/inform")
+    def get_inform() -> dict[str, Any]:
+        return load_inform_dataset()
 
     @application.post("/api/brief")
     def post_brief(

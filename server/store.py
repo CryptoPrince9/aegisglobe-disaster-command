@@ -10,6 +10,13 @@ from pathlib import Path
 from typing import Any
 
 from server.gazetteer import haversine_km
+from server.inform import (
+    compute_risk_weighted_priority,
+    is_valid_glide_id,
+    load_inform_dataset,
+    lookup_inform_country,
+    ocha_glide_url,
+)
 from server.models import FeedStatus, HazardEvent, infer_feed_id
 
 _SEVERITY_ORDER: dict[str, int] = {"red": 0, "orange": 1, "yellow": 2, "green": 3}
@@ -417,16 +424,40 @@ class HazardStore:
         title: str = "AegisGlobe Executive Situation Brief",
         max_items: int = 12,
     ) -> dict[str, Any]:
-        """Generate Consultant-grade Markdown, shareable WhatsApp/Telegram text, and JSON brief."""
+        """Generate Consultant-grade Markdown, shareable WhatsApp/Telegram text, and JSON brief
+        enriched with GDACS population exposure, OCHA/ReliefWeb GLIDE reconciliation, and INFORM Risk."""
         items = events if events is not None else self.query_events()
         ordered = sorted(items, key=lambda e: _event_sort_key(e, use_geo=False))
         counts = self.get_counts(ordered)
         feeds = self.get_feed_statuses()
+        inform_data = load_inform_dataset()
+        inform_release = str(inform_data.get("release") or "INFORM Risk Index")
         generated_at = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
         top = ordered[:max_items]
 
+        # Build ReliefWeb direct URL lookup by verified GLIDE ID for cross-source reconciliation
+        reliefweb_url_by_glide: dict[str, str] = {}
+        for ev in ordered:
+            g = str(ev.get("glide_id") or "").strip().upper()
+            src_url = str(ev.get("source_url") or "").strip()
+            if is_valid_glide_id(g) and src_url.startswith(("https://reliefweb.int/", "http://reliefweb.int/")):
+                reliefweb_url_by_glide.setdefault(g, src_url)
+
         ok_feeds = sum(1 for f in feeds if f["status"] == "OK")
         err_feeds = [f["feed_id"] for f in feeds if f["status"] != "OK"]
+        max_exposure_by_glide: dict[str, int] = {}
+        non_glide_exposure = 0
+        glide_ids_unique: set[str] = set()
+        for ev in ordered:
+            pop_val = max(0, int(ev.get("population_exposed") or 0))
+            g_norm = str(ev.get("glide_id") or "").strip().upper()
+            if is_valid_glide_id(g_norm):
+                glide_ids_unique.add(g_norm)
+                if pop_val > max_exposure_by_glide.get(g_norm, 0):
+                    max_exposure_by_glide[g_norm] = pop_val
+            else:
+                non_glide_exposure += pop_val
+        exposure_total = non_glide_exposure + sum(max_exposure_by_glide.values())
 
         md_lines = [
             f"# {title}",
@@ -439,43 +470,106 @@ class HazardStore:
                 f"**Severity Triage:** Red: {counts['red']} | Orange: {counts['orange']} | "
                 f"Yellow: {counts['yellow']} | Green: {counts['green']}  "
             ),
+            (
+                f"**Humanitarian Context:** {inform_release} | "
+                f"GLIDE-Tracked Crises: {len(glide_ids_unique)} | "
+                f"Reported Exposure: {exposure_total:,}  "
+            ),
             f"**Feed Telemetry:** {ok_feeds}/{len(feeds)} OK"
             + (f" (Degraded/Cached: {', '.join(err_feeds)})" if err_feeds else ""),
             "",
             "## Priority Incidents",
         ]
+
+        enriched_top: list[dict[str, Any]] = []
+        xref_rows: list[str] = []
+
         if not top:
             md_lines.append("_No active hazards matching the current operational filter._")
         else:
             for idx, ev in enumerate(top, start=1):
-                glide = f" | GLIDE: `{ev['glide_id']}`" if ev.get("glide_id") else ""
+                raw_glide = str(ev.get("glide_id") or "").strip().upper()
+                valid_glide = raw_glide if is_valid_glide_id(raw_glide) else ""
+                ocha_url = ocha_glide_url(valid_glide, reliefweb_url_by_glide.get(valid_glide, "")) if valid_glide else ""
+                pop = max(0, int(ev.get("population_exposed") or 0))
+                inform_entry = lookup_inform_country(ev.get("country"), dataset=inform_data)
+                priority_score = compute_risk_weighted_priority(
+                    ev.get("severity_score", 25),
+                    inform_entry["risk"] if inform_entry else None,
+                    pop,
+                )
+
+                ev_copy = dict(ev)
+                ev_copy["ocha_glide_url"] = ocha_url
+                ev_copy["inform"] = inform_entry
+                ev_copy["risk_weighted_priority"] = priority_score
+                enriched_top.append(ev_copy)
+
                 metric = f" ({ev['magnitude_or_metric']})" if ev.get("magnitude_or_metric") else ""
+                exposure_str = f" | Exposed: **{pop:,}**" if pop > 0 else ""
+                inform_str = (
+                    f" | INFORM: **{inform_entry['risk']:.1f}/10** ({inform_entry['class']}, "
+                    f"HA {inform_entry['hazard']:.1f} / VU {inform_entry['vulnerability']:.1f} / CC {inform_entry['coping']:.1f})"
+                    if inform_entry
+                    else ""
+                )
+                glide_str = f" | GLIDE: [`{valid_glide}`]({ocha_url})" if valid_glide and ocha_url else ""
+
                 md_lines.append(
                     f"{idx}. **[{ev['severity'].upper()}] {ev['title']}**{metric} — "
                     f"{ev['country']} ({ev['region']}) | Source: {ev['source_name']} "
-                    f"[{ev['provenance']}]{glide}"
+                    f"[{ev['provenance']}]{exposure_str}{inform_str}{glide_str}"
                 )
+
+                if valid_glide or pop > 0 or inform_entry:
+                    safe_title = str(ev["title"]).replace("|", "/").strip()
+                    safe_country = str(ev["country"]).replace("|", "/").strip()
+                    glide_cell = f"[`{valid_glide}`]({ocha_url})" if valid_glide and ocha_url else "—"
+                    pop_cell = f"{pop:,}" if pop > 0 else "—"
+                    inform_cell = f"{inform_entry['risk']:.1f} ({inform_entry['class']})" if inform_entry else "—"
+                    xref_rows.append(
+                        f"| {safe_title} | {safe_country} | {ev['severity'].upper()} | {pop_cell} | {glide_cell} | {inform_cell} | {priority_score:.1f} |"
+                    )
+
+        if xref_rows:
+            md_lines.extend(
+                [
+                    "",
+                    "## Humanitarian GLIDE & Exposure Cross-Reference",
+                    "| Incident | Country | Severity | Exposed Pop. | GLIDE / OCHA Link | INFORM Risk | Priority |",
+                    "| --- | --- | --- | ---: | --- | --- | ---: |",
+                    *xref_rows,
+                ]
+            )
 
         share_lines = [
             f"AEGISGLOBE SITUATION BRIEF ({generated_at})",
             (
                 f"Active: {counts['total']} | Red: {counts['red']} | Orange: {counts['orange']} | "
-                f"Natural: {counts['natural']} | Non-Natural: {counts['non_natural']}"
+                f"GLIDE: {len(glide_ids_unique)} | Exposed: {exposure_total:,}"
             ),
         ]
-        for ev in top[:5]:
-            share_lines.append(
-                f"- [{ev['severity'].upper()}] {ev['title']} ({ev['country']}) [{ev['source_name']}]"
-            )
+        for ev in enriched_top[:5]:
+            parts = [f"- [{ev['severity'].upper()}] {ev['title']} ({ev['country']}) [{ev['source_name']}]"]
+            if ev.get("population_exposed", 0) > 0:
+                parts.append(f"Exposed: {int(ev['population_exposed']):,}")
+            if ev.get("inform"):
+                parts.append(f"INFORM {ev['inform']['risk']:.1f}")
+            if ev.get("glide_id") and is_valid_glide_id(ev["glide_id"]):
+                parts.append(f"GLIDE {ev['glide_id']}")
+            share_lines.append(" | ".join(parts))
 
         return {
             "markdown": "\n".join(md_lines),
             "share_text": "\n".join(share_lines),
             "json": {
                 "generated_at": generated_at,
+                "inform_release": inform_release,
                 "total": counts["total"],
+                "exposure_total": exposure_total,
+                "glide_count": len(glide_ids_unique),
                 "counts": counts,
-                "top_hazards": top,
+                "top_hazards": enriched_top,
                 "feeds": feeds,
             },
         }

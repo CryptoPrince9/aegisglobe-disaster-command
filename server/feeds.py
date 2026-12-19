@@ -16,6 +16,7 @@ import defusedxml.ElementTree as ET
 import httpx
 
 from server.gazetteer import GAZETTEER, resolve_location
+from server.inform import is_valid_glide_id
 from server.models import FeedStatus, HazardEvent, category_label_for
 from server.taxonomy import classify_crisis_article, classify_non_natural_article
 
@@ -619,7 +620,7 @@ def parse_gdacs_geojson(data: dict[str, Any]) -> list[HazardEvent]:
                 source_name="GDACS",
                 source_type="official_hazard",
                 source_url=source_url,
-                glide_id=str(props.get("glide") or "").strip(),
+                glide_id=_clean_glide_id(props.get("glide")),
                 published_at=props.get("fromdate"),
                 updated_at=props.get("datemodified") or props.get("todate") or props.get("fromdate"),
                 feed_id="gdacs",
@@ -628,8 +629,40 @@ def parse_gdacs_geojson(data: dict[str, Any]) -> list[HazardEvent]:
     return events
 
 
+def _clean_glide_id(raw: Any) -> str:
+    val = str(raw or "").strip().upper()
+    return val if is_valid_glide_id(val) else ""
+
+
+def _extract_gdacs_rss_population(item: Element, desc: str) -> int:
+    for el in item.iter():
+        if el.tag.split("}")[-1].lower() == "population":
+            attr_val = _safe_float(el.attrib.get("value"))
+            if attr_val is not None and attr_val > 0:
+                return int(attr_val)
+            txt = (el.text or "").strip()
+            if txt:
+                direct = _safe_float(txt.replace(",", ""))
+                if direct is not None and direct > 0:
+                    return int(direct)
+                parsed = _extract_gdacs_population({}, txt)
+                if parsed > 0:
+                    return parsed
+    return _extract_gdacs_population({}, desc)
+
+
+def _extract_gdacs_rss_attr_float(item: Element, target_tag: str) -> float | None:
+    for el in item.iter():
+        if el.tag.split("}")[-1].lower() == target_tag:
+            for raw in (el.attrib.get("value"), el.text):
+                val = _safe_float(raw)
+                if val is not None:
+                    return val
+    return None
+
+
 def parse_gdacs_rss(xml_text: str) -> list[HazardEvent]:
-    """Normalize GDACS RSS XML fallback items into canonical HazardEvents."""
+    """Normalize GDACS RSS XML items (including population exposure, vulnerability, and GLIDE IDs)."""
     root = _parse_xml_safe(xml_text)
     events: list[HazardEvent] = []
     for item in root.findall("./channel/item"):
@@ -643,9 +676,18 @@ def parse_gdacs_rss(xml_text: str) -> list[HazardEvent]:
         ).hexdigest()[:12]
         alert = (_descendant_text(item, "alertlevel") or "green").lower()
         severity = alert if alert in {"red", "orange", "yellow", "green"} else "green"
+        alert_score = _extract_gdacs_rss_attr_float(item, "alertscore")
+        base_score = _SEVERITY_BASE_SCORE[severity]
+        score = min(100, max(base_score, int(alert_score * 30))) if alert_score else base_score
         title = _child_text(item, "title") or f"GDACS {ev_type}"
         summary = _strip_html(_child_text(item, "description")) or title
         country = _descendant_text(item, "country") or "Global"
+        pop_exposed = _extract_gdacs_rss_population(item, summary)
+        vuln = _extract_gdacs_rss_attr_float(item, "vulnerability")
+        metric = f"GDACS {severity.upper()}"
+        if vuln is not None and vuln > 0:
+            metric = f"{metric} · Vuln {vuln:.1f}"
+        glide_id = _clean_glide_id(_descendant_text(item, "glide"))
         events.append(
             _make_event(
                 event_id=f"gdacs-{ev_type}-{ev_id}",
@@ -656,20 +698,69 @@ def parse_gdacs_rss(xml_text: str) -> list[HazardEvent]:
                 lat=coords[0],
                 lon=coords[1],
                 severity=severity,
-                severity_score=_SEVERITY_BASE_SCORE[severity],
+                severity_score=score,
                 radius_km=_GDACS_RADIUS_MAP.get(subcategory, 80.0),
-                magnitude_or_metric=f"GDACS {severity.upper()}",
-                population_exposed=0,
+                magnitude_or_metric=metric,
+                population_exposed=pop_exposed,
                 country=country,
                 region=_infer_region_from_country(country),
                 source_name="GDACS",
                 source_type="official_hazard",
                 source_url=_extract_link(item) or "https://www.gdacs.org/",
-                glide_id=_descendant_text(item, "glide"),
+                glide_id=glide_id,
                 published_at=_child_text(item, "pubDate", "fromdate"),
                 feed_id="gdacs",
             )
         )
+    return events
+
+
+def merge_gdacs_events(
+    geojson_events: list[HazardEvent],
+    rss_events: list[HazardEvent],
+) -> list[HazardEvent]:
+    """Merge GDACS GeoJSON and RSS events so population exposure and GLIDE IDs enrich matching records."""
+    by_id: dict[str, HazardEvent] = {ev.id: ev for ev in geojson_events}
+    sev_order = {"red": 0, "orange": 1, "yellow": 2, "green": 3}
+
+    for rss_ev in rss_events:
+        existing = by_id.get(rss_ev.id)
+        if existing is None:
+            by_id[rss_ev.id] = rss_ev
+            continue
+        if rss_ev.population_exposed > existing.population_exposed:
+            existing.population_exposed = rss_ev.population_exposed
+        if not existing.glide_id and rss_ev.glide_id:
+            existing.glide_id = rss_ev.glide_id
+        if sev_order.get(rss_ev.severity, 3) < sev_order.get(existing.severity, 3):
+            existing.severity = rss_ev.severity
+            existing.severity_score = max(existing.severity_score, rss_ev.severity_score)
+            existing.siren_eligible = existing.siren_eligible or rss_ev.siren_eligible
+        if len(rss_ev.summary) > len(existing.summary) + 15:
+            existing.summary = rss_ev.summary
+        if (not existing.country or existing.country == "Global") and rss_ev.country and rss_ev.country != "Global":
+            existing.country = rss_ev.country
+            existing.region = rss_ev.region
+
+    return list(by_id.values())
+
+
+def reconcile_glide_cross_references(events: list[HazardEvent]) -> list[HazardEvent]:
+    """Propagate GDACS population exposure across events sharing the same verified GLIDE ID."""
+    max_pop_by_glide: dict[str, int] = {}
+    for ev in events:
+        glide = _clean_glide_id(ev.glide_id)
+        if glide != ev.glide_id:
+            ev.glide_id = glide
+        if glide and ev.population_exposed > max_pop_by_glide.get(glide, 0):
+            max_pop_by_glide[glide] = ev.population_exposed
+
+    for ev in events:
+        if ev.glide_id and ev.population_exposed == 0:
+            shared_pop = max_pop_by_glide.get(ev.glide_id, 0)
+            if shared_pop > 0:
+                ev.population_exposed = shared_pop
+
     return events
 
 
@@ -1918,8 +2009,32 @@ async def sync_all_feeds(
         return list(merged.values())
 
     async def fetch_gdacs() -> list[HazardEvent]:
-        data = await _get_json(GDACS_API_URL)
-        return parse_gdacs_geojson(data)
+        geo_events: list[HazardEvent] = []
+        rss_events: list[HazardEvent] = []
+        geo_err: Exception | None = None
+        rss_err: Exception | None = None
+
+        async def _load_geo() -> None:
+            nonlocal geo_events, geo_err
+            try:
+                geo_events = parse_gdacs_geojson(await _get_json(GDACS_API_URL))
+            except Exception as exc:
+                geo_err = exc
+
+        async def _load_rss() -> None:
+            nonlocal rss_events, rss_err
+            try:
+                rss_events = parse_gdacs_rss(await _get_text(GDACS_RSS_URL))
+            except Exception as exc:
+                rss_err = exc
+
+        await asyncio.gather(_load_geo(), _load_rss())
+        if not geo_events and not rss_events:
+            if geo_err is not None:
+                raise geo_err
+            if rss_err is not None:
+                raise rss_err
+        return merge_gdacs_events(geo_events, rss_events)
 
     async def fetch_eonet() -> list[HazardEvent]:
         primary_data = await _get_json(NASA_EONET_URL)
@@ -2122,6 +2237,8 @@ async def sync_all_feeds(
             else:
                 all_events.extend(feed_events)
             statuses.append(status)
+
+        all_events = reconcile_glide_cross_references(all_events)
 
         if store is not None:
             store.upsert_events(all_events, statuses)

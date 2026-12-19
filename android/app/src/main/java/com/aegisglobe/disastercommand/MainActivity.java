@@ -8,12 +8,14 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
+import android.graphics.Typeface;
 import android.location.Location;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.provider.Settings;
 import android.util.TypedValue;
+import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.webkit.GeolocationPermissions;
@@ -24,8 +26,11 @@ import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.widget.Button;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
+import android.widget.TextView;
+import android.widget.Toast;
 
 import androidx.activity.OnBackPressedCallback;
 import androidx.activity.result.ActivityResultCallback;
@@ -41,6 +46,7 @@ import androidx.core.view.WindowInsetsCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
 
 import com.aegisglobe.disastercommand.HazardDatabaseHelper.GuardSettings;
+import com.aegisglobe.disastercommand.ProximityEvaluator.HazardRecord;
 
 import org.json.JSONObject;
 
@@ -55,6 +61,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
 
 /**
  * Primary edge-to-edge dark WebView host stacked cleanly above a native 56dp footnote ad/sponsor bar.
@@ -68,9 +75,18 @@ public class MainActivity extends AppCompatActivity {
     private static final String GROUND_COLOR_HEX = "#070B12";
     private static final int FOOTER_HEIGHT_DP = 56;
     private static final String BASELINE_ASSET_PATH = "www/baseline_hazards.json";
+    private static final String INFORM_ASSET_PATH = "www/data/inform_risk.json";
 
     private LinearLayout rootLayout;
+    private FrameLayout contentContainer;
     private WebView webView;
+    private View alertsTabView;
+    private View guardTabView;
+    private View briefTabView;
+    private Button[] navTabButtons;
+    private TextView nativeHeaderMeta;
+    private int activeTabIndex = 0;
+    private NativeTabsController nativeTabsController;
     private FrameLayout footerContainer;
     private AdFooterController adFooterController;
     private final ExecutorService cacheExecutor = Executors.newSingleThreadExecutor();
@@ -105,6 +121,7 @@ public class MainActivity extends AppCompatActivity {
         });
 
         requestRequiredRuntimePermissions();
+        hydrateNativeTabsAsync();
 
         String initialUrl = APP_ENTRY_URL;
         if (pendingChecklistCategory != null && !pendingChecklistCategory.isEmpty()) {
@@ -181,17 +198,175 @@ public class MainActivity extends AppCompatActivity {
 
     private void buildLayoutHierarchy() {
         int ground = Color.parseColor(GROUND_COLOR_HEX);
+        int barBg = Color.parseColor("#0B1320");
+        int border = Color.parseColor("#1E3352");
 
         rootLayout = new LinearLayout(this);
         rootLayout.setOrientation(LinearLayout.VERTICAL);
         rootLayout.setBackgroundColor(ground);
 
+        // 1. Native Tactical Top Bar (always visible across all 4 tabs)
+        LinearLayout topBar = new LinearLayout(this);
+        topBar.setOrientation(LinearLayout.HORIZONTAL);
+        topBar.setGravity(Gravity.CENTER_VERTICAL);
+        topBar.setBackgroundColor(barBg);
+        topBar.setPadding(dp(12), dp(8), dp(12), dp(8));
+
+        LinearLayout titleCol = new LinearLayout(this);
+        titleCol.setOrientation(LinearLayout.VERTICAL);
+        TextView titleTv = new TextView(this);
+        titleTv.setText("AEGISGLOBE COMMAND");
+        titleTv.setTextColor(Color.parseColor("#F8FAFC"));
+        titleTv.setTypeface(Typeface.DEFAULT_BOLD);
+        titleTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
+        nativeHeaderMeta = new TextView(this);
+        nativeHeaderMeta.setText("28 Crisis Categories · 23 Live Feeds · INFORM 2026");
+        nativeHeaderMeta.setTextColor(Color.parseColor("#22D3EE"));
+        nativeHeaderMeta.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
+        titleCol.addView(titleTv);
+        titleCol.addView(nativeHeaderMeta);
+        topBar.addView(titleCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        Button topSyncBtn = new Button(this);
+        topSyncBtn.setText("Sync Live");
+        topSyncBtn.setAllCaps(false);
+        topSyncBtn.setTextColor(Color.parseColor("#07131B"));
+        topSyncBtn.setBackgroundColor(Color.parseColor("#22D3EE"));
+        topSyncBtn.setTypeface(Typeface.DEFAULT_BOLD);
+        topSyncBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+        topSyncBtn.setPadding(dp(10), dp(4), dp(10), dp(4));
+        topSyncBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                triggerNativeBackgroundSync(true);
+            }
+        });
+        topBar.addView(topSyncBtn, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(34)));
+        rootLayout.addView(topBar, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        // 2. Multi-Tab Content Stage (3D Globe WebView + 3 Pure-Native Android Tabs)
+        contentContainer = new FrameLayout(this);
+        contentContainer.setBackgroundColor(ground);
+
         webView = new WebView(this);
         webView.setBackgroundColor(ground);
-        LinearLayout.LayoutParams webLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1.0f);
-        rootLayout.addView(webView, webLp);
+        contentContainer.addView(webView, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
+        nativeTabsController = new NativeTabsController(this, new NativeTabsController.HostCallbacks() {
+            @Override
+            public void onRequestSync() {
+                triggerNativeBackgroundSync(true);
+            }
+
+            @Override
+            public void onFlyToHazardOnGlobe(final HazardRecord hazard) {
+                selectTab(0);
+                if (webView != null && hazard != null) {
+                    final String script = String.format(Locale.US,
+                            "(function(){if(window.__aegisApp&&window.__aegisApp.getGlobe()){window.__aegisApp.getGlobe().flyTo(%f,%f,4.0);}})();",
+                            hazard.lat, hazard.lon);
+                    webView.post(new Runnable() {
+                        @Override
+                        public void run() {
+                            if (webView != null) webView.evaluateJavascript(script, null);
+                        }
+                    });
+                }
+            }
+
+            @Override
+            public void onArmGuard(double radiusKm, String minSeverity, boolean dndOverride, boolean sirenWatchlist) {
+                HazardDatabaseHelper.getInstance(MainActivity.this)
+                        .saveGuardSettings(true, radiusKm, minSeverity, dndOverride, sirenWatchlist);
+                startMonitorServiceArmed(radiusKm, minSeverity, dndOverride, sirenWatchlist);
+                requestRequiredRuntimePermissions();
+                Toast.makeText(getApplicationContext(), "Citizen GPS Guard ARMED", Toast.LENGTH_SHORT).show();
+            }
+
+            @Override
+            public void onDisarmGuard() {
+                HazardDatabaseHelper db = HazardDatabaseHelper.getInstance(MainActivity.this);
+                GuardSettings current = db.getGuardSettings();
+                db.saveGuardSettings(false, current.radiusKm, current.minSeverity,
+                        current.dndOverride, current.sirenForWatchlist);
+                Intent disarmIntent = new Intent(MainActivity.this, HazardMonitorService.class);
+                disarmIntent.setAction(HazardMonitorService.ACTION_DISARM);
+                try {
+                    startService(disarmIntent);
+                } catch (Exception ignored) {
+                    try { stopService(disarmIntent); } catch (Exception ignoredStop) {}
+                }
+                Toast.makeText(getApplicationContext(), "Citizen GPS Guard Disarmed", Toast.LENGTH_SHORT).show();
+            }
+
+            @Override
+            public void onTestSiren() {
+                new AegisNativeBridge().testFullScreenSiren();
+            }
+
+            @Override
+            public void onOpenNotificationSettings() {
+                new AegisNativeBridge().openSystemNotificationSettings();
+            }
+
+            @Override
+            public void onOpenExternalUrl(Uri uri) {
+                openExternalUri(MainActivity.this, uri);
+            }
+        });
+
+        alertsTabView = nativeTabsController.buildAlertsTab();
+        alertsTabView.setVisibility(View.GONE);
+        contentContainer.addView(alertsTabView, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        guardTabView = nativeTabsController.buildGuardTab();
+        guardTabView.setVisibility(View.GONE);
+        contentContainer.addView(guardTabView, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        briefTabView = nativeTabsController.buildBriefAndChecklistsTab();
+        briefTabView.setVisibility(View.GONE);
+        contentContainer.addView(briefTabView, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        rootLayout.addView(contentContainer, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1.0f));
+
+        // 3. Native 4-Tab Bottom Navigation Bar
+        View divider = new View(this);
+        divider.setBackgroundColor(border);
+        rootLayout.addView(divider, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)));
+
+        LinearLayout navBar = new LinearLayout(this);
+        navBar.setOrientation(LinearLayout.HORIZONTAL);
+        navBar.setBackgroundColor(barBg);
+        String[] tabLabels = {"3D Globe", "Live Alerts", "Guard", "Brief & Prep"};
+        navTabButtons = new Button[tabLabels.length];
+        for (int i = 0; i < tabLabels.length; i++) {
+            final int tabIdx = i;
+            Button btn = new Button(this);
+            btn.setText(tabLabels[i]);
+            btn.setAllCaps(false);
+            btn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+            btn.setPadding(dp(4), dp(8), dp(4), dp(8));
+            btn.setBackgroundColor(barBg);
+            btn.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    selectTab(tabIdx);
+                }
+            });
+            navTabButtons[i] = btn;
+            navBar.addView(btn, new LinearLayout.LayoutParams(0, dp(46), 1f));
+        }
+        rootLayout.addView(navBar, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        selectTab(0);
+
+        // 4. Footer Bar Container (56dp)
         footerContainer = new FrameLayout(this);
         footerContainer.setBackgroundColor(ground);
         LinearLayout.LayoutParams footerLp = new LinearLayout.LayoutParams(
@@ -211,6 +386,126 @@ public class MainActivity extends AppCompatActivity {
         });
 
         setContentView(rootLayout);
+    }
+
+    private void selectTab(int index) {
+        activeTabIndex = index;
+        if (webView != null) webView.setVisibility(index == 0 ? View.VISIBLE : View.GONE);
+        if (alertsTabView != null) alertsTabView.setVisibility(index == 1 ? View.VISIBLE : View.GONE);
+        if (guardTabView != null) guardTabView.setVisibility(index == 2 ? View.VISIBLE : View.GONE);
+        if (briefTabView != null) briefTabView.setVisibility(index == 3 ? View.VISIBLE : View.GONE);
+        if (navTabButtons != null) {
+            for (int i = 0; i < navTabButtons.length; i++) {
+                boolean active = (i == index);
+                navTabButtons[i].setTextColor(active ? Color.parseColor("#22D3EE") : Color.parseColor("#94A3B8"));
+                navTabButtons[i].setTypeface(active ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+                navTabButtons[i].setBackgroundColor(active ? Color.parseColor("#132238") : Color.parseColor("#0B1320"));
+            }
+        }
+        if (index > 0 && nativeTabsController != null) {
+            nativeTabsController.refreshAllTabs();
+        }
+    }
+
+    private void submitCacheTask(Runnable task) {
+        if (task == null || cacheExecutor.isShutdown() || isFinishing() || isDestroyed()) {
+            return;
+        }
+        try {
+            cacheExecutor.execute(task);
+        } catch (RejectedExecutionException ignored) {
+        }
+    }
+
+    private void hydrateNativeTabsAsync() {
+        submitCacheTask(new Runnable() {
+            @Override
+            public void run() {
+                String informJson = readAssetText(INFORM_ASSET_PATH);
+                final InformRiskStore store = InformRiskStore.fromJson(informJson);
+                HazardDatabaseHelper db = HazardDatabaseHelper.getInstance(MainActivity.this);
+                List<HazardRecord> loaded = db.getAllHazards();
+                String synced = db.getGuardSettings().lastSyncedAt;
+                if (loaded.isEmpty()) {
+                    String baseline = readAssetText(BASELINE_ASSET_PATH);
+                    if (baseline != null && !baseline.isEmpty()) {
+                        FeedSyncClient.SyncResult parsed = FeedSyncClient.parseSnapshotResult(baseline);
+                        loaded = parsed.hazards;
+                        synced = parsed.syncedAt;
+                    }
+                }
+                final List<HazardRecord> finalList = loaded;
+                final String finalSynced = synced;
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (isFinishing() || isDestroyed()) {
+                            return;
+                        }
+                        if (nativeTabsController != null) {
+                            nativeTabsController.setInformStore(store);
+                            nativeTabsController.updateData(finalList, finalSynced);
+                        }
+                        updateNativeHeaderSummary(finalList.size(), finalSynced);
+                    }
+                });
+            }
+        });
+    }
+
+    private void triggerNativeBackgroundSync(final boolean notifyUser) {
+        submitCacheTask(new Runnable() {
+            @Override
+            public void run() {
+                final FeedSyncClient.SyncResult result = FeedSyncClient.fetchLiveSyncResult();
+                if (result != null && !result.hazards.isEmpty()) {
+                    HazardDatabaseHelper.getInstance(MainActivity.this)
+                            .upsertHazards(result.hazards, result.syncedAt, result.feedsJson);
+                    runOnUiThread(new Runnable() {
+                        @Override
+                        public void run() {
+                            if (isFinishing() || isDestroyed()) {
+                                return;
+                            }
+                            if (nativeTabsController != null) {
+                                nativeTabsController.updateData(result.hazards, result.syncedAt);
+                            }
+                            updateNativeHeaderSummary(result.hazards.size(), result.syncedAt);
+                            if (webView != null && pageLoaded) {
+                                webView.evaluateJavascript(
+                                        "(function(){if(window.__aegisApp&&window.__aegisApp.reloadFromNativeCache){window.__aegisApp.reloadFromNativeCache();}})();",
+                                        null);
+                            }
+                            if (notifyUser) {
+                                Toast.makeText(getApplicationContext(),
+                                        "Synced " + result.hazards.size() + " live hazards",
+                                        Toast.LENGTH_SHORT).show();
+                            }
+                        }
+                    });
+                } else if (notifyUser) {
+                    runOnUiThread(new Runnable() {
+                        @Override
+                        public void run() {
+                            if (isFinishing() || isDestroyed()) {
+                                return;
+                            }
+                            Toast.makeText(getApplicationContext(),
+                                    "Offline — showing local SQLite snapshot",
+                                    Toast.LENGTH_SHORT).show();
+                        }
+                    });
+                }
+            }
+        });
+    }
+
+    private void updateNativeHeaderSummary(int count, String syncedAt) {
+        if (nativeHeaderMeta == null) return;
+        String ts = (syncedAt != null && syncedAt.length() >= 16)
+                ? syncedAt.replace('T', ' ').substring(0, 16) + " UTC"
+                : "Offline Cache";
+        nativeHeaderMeta.setText(String.format(Locale.US, "%d Active · %s · INFORM 2026", count, ts));
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -423,11 +718,28 @@ public class MainActivity extends AppCompatActivity {
             if (snapshotJson == null || snapshotJson.trim().isEmpty()) {
                 return;
             }
-            cacheExecutor.execute(new Runnable() {
+            submitCacheTask(new Runnable() {
                 @Override
                 public void run() {
                     try {
-                        HazardDatabaseHelper.getInstance(MainActivity.this).saveRawSnapshot(snapshotJson);
+                        HazardDatabaseHelper db = HazardDatabaseHelper.getInstance(MainActivity.this);
+                        db.saveRawSnapshot(snapshotJson);
+                        final List<HazardRecord> updated = db.getAllHazards();
+                        final String synced = db.getGuardSettings().lastSyncedAt;
+                        runOnUiThread(new Runnable() {
+                            @Override
+                            public void run() {
+                                if (isFinishing() || isDestroyed()) {
+                                    return;
+                                }
+                                if (nativeTabsController != null && !updated.isEmpty()) {
+                                    nativeTabsController.updateData(updated, synced);
+                                }
+                                if (!updated.isEmpty()) {
+                                    updateNativeHeaderSummary(updated.size(), synced);
+                                }
+                            }
+                        });
                     } catch (Throwable ignored) {
                     }
                 }
@@ -437,10 +749,22 @@ public class MainActivity extends AppCompatActivity {
         @JavascriptInterface
         public String syncLiveHazardsNow() {
             try {
-                FeedSyncClient.SyncResult result = FeedSyncClient.fetchLiveSyncResult();
+                final FeedSyncClient.SyncResult result = FeedSyncClient.fetchLiveSyncResult();
                 if (result != null && !result.hazards.isEmpty()) {
                     HazardDatabaseHelper db = HazardDatabaseHelper.getInstance(MainActivity.this);
                     db.upsertHazards(result.hazards, result.syncedAt, result.feedsJson);
+                    runOnUiThread(new Runnable() {
+                        @Override
+                        public void run() {
+                            if (isFinishing() || isDestroyed()) {
+                                return;
+                            }
+                            if (nativeTabsController != null) {
+                                nativeTabsController.updateData(result.hazards, result.syncedAt);
+                            }
+                            updateNativeHeaderSummary(result.hazards.size(), result.syncedAt);
+                        }
+                    });
                     return db.getAllHazardsJson(false);
                 }
             } catch (Throwable ignored) {
@@ -483,6 +807,9 @@ public class MainActivity extends AppCompatActivity {
             runOnUiThread(new Runnable() {
                 @Override
                 public void run() {
+                    if (isFinishing() || isDestroyed()) {
+                        return;
+                    }
                     requestRequiredRuntimePermissions();
                 }
             });
@@ -554,6 +881,9 @@ public class MainActivity extends AppCompatActivity {
             runOnUiThread(new Runnable() {
                 @Override
                 public void run() {
+                    if (isFinishing() || isDestroyed()) {
+                        return;
+                    }
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
                         NotificationManager nm =
                                 (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);

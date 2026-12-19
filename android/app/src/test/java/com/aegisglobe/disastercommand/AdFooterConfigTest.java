@@ -35,7 +35,12 @@ public class AdFooterConfigTest {
         MonetizationConfig cfg = AdFooterController.parseConfig(remoteJson, true);
         assertEquals(AdMode.AADS_IFRAME, AdFooterController.resolveAdMode(cfg, true));
         assertEquals(AdMode.SPONSOR_BAR, AdFooterController.resolveAdMode(cfg, false));
-        assertEquals("https://ad.a-ads.com/2463487/?size=320x50", AdFooterController.buildAadsSlotUrl(cfg.aadsUnitId));
+        assertEquals(AdMode.SPONSOR_BAR, AdFooterController.resolveAdMode(cfg, true, false));
+        if (FooterAdProvider.isEnabled()) {
+            assertEquals("https://ad.a-ads.com/2463487/?size=320x50", AdFooterController.buildAadsSlotUrl(cfg.aadsUnitId));
+        } else {
+            assertEquals("", AdFooterController.buildAadsSlotUrl(cfg.aadsUnitId));
+        }
     }
 
     @Test
@@ -56,6 +61,11 @@ public class AdFooterConfigTest {
                 + "}";
         MonetizationConfig cfg = AdFooterController.parseConfig(badUrlJson, false);
         assertEquals(AdFooterController.DEFAULT_REMOTE_CONFIG_URL, cfg.remoteConfigUrl);
+        if (FooterAdProvider.isEnabled()) {
+            assertTrue(cfg.remoteConfigUrl.startsWith("https://"));
+        } else {
+            assertEquals("", cfg.remoteConfigUrl);
+        }
     }
 
     @Test
@@ -71,5 +81,15 @@ public class AdFooterConfigTest {
         assertTrue(cfg.remoteConfigUrl.startsWith("https://"));
         assertEquals(AdMode.AADS_IFRAME, AdFooterController.resolveAdMode(cfg, true));
         assertEquals(AdMode.SPONSOR_BAR, AdFooterController.resolveAdMode(cfg, false));
+
+        File amazonAsset = new File("src/amazon/assets/www/monetization-config.json");
+        if (!amazonAsset.exists()) {
+            amazonAsset = new File("app/src/amazon/assets/www/monetization-config.json");
+        }
+        assertTrue("Expected amazon flavor ad-free monetization-config.json", amazonAsset.exists());
+        String amazonRaw = new String(Files.readAllBytes(amazonAsset.toPath()), StandardCharsets.UTF_8);
+        MonetizationConfig amazonCfg = AdFooterController.parseConfig(amazonRaw, false);
+        assertFalse("Amazon flavor must have empty aads_unit_id", AdFooterController.isValidAadsUnitId(amazonCfg.aadsUnitId));
+        assertEquals(AdMode.SPONSOR_BAR, AdFooterController.resolveAdMode(amazonCfg, true));
     }
 }
